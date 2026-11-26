@@ -12,6 +12,8 @@ export { projectSchemaVariant } from "./schemaVariant.js";
 export { default as SchemaSettingsPage } from "./components/SchemaSettingsPage.vue";
 export * from "./settingsPages.js";
 export * from "./settingsPageState.js";
+export * from "./settingsDraftState.js";
+export * from "./settingsDraftActions.js";
 
 export { default as SchemaSectionForm } from "./components/SchemaSectionForm.vue";
 export * from "./composables/useArrayDragReorder.js";

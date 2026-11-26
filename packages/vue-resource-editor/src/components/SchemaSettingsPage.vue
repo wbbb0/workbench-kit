@@ -1152,7 +1152,7 @@ async function changeObjectVariant(event: Event) {
             title="新增条目"
             size="sm"
             type="submit"
-            :disabled="disabled"
+            :disabled="disabled || structurePending"
           />
         </form>
         <p v-if="error" role="alert" class="p-3 text-sm text-danger">
