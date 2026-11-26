@@ -55,6 +55,28 @@ it("timescale 决定显示单位，切换单位不修改存储，输入和清空
   expect((defaults.get('input[inputmode="decimal"]').element as HTMLInputElement).value).toBe("120");
   defaults.unmount();
 });
+it("byteSize 单位按 B / KiB / MiB / GiB 换算并以整字节存取", async () => {
+  const w = mount(SchemaNumberInput, {
+    props: {
+      schema: { ...number, format: "byteSize", byteScale: "MiB", step: 1 },
+      modelValue: undefined,
+      defaultValue: 32 * 1024 * 1024,
+      preserveRawNumber: true,
+    },
+  });
+  const input = w.get('input[inputmode="decimal"]');
+  const select = w.get<HTMLSelectElement>("select");
+  expect(select.findAll("option").map((o) => o.text())).toEqual(["B", "KiB", "MiB", "GiB"]);
+  expect(input.attributes("placeholder")).toBe("32");
+  expect(select.element.value).toBe(String(1024 * 1024));
+  await input.setValue("1.5");
+  expect(w.emitted("update:modelValue")?.at(-1)).toEqual([1572864]);
+  await w.setProps({ modelValue: 1572864 });
+  await select.setValue("1024");
+  expect((input.element as HTMLInputElement).value).toBe("1536");
+  expect(w.emitted("update:modelValue")).toHaveLength(1);
+  w.unmount();
+});
 it.each(["date", "time", "datetime-local", "email", "url"])(
   "字符串格式 %s 自动选择原生控件",
   async (format) => {

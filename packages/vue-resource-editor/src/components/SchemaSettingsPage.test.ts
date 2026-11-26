@@ -415,3 +415,151 @@ it("集合或对象条目整行承载选中态与 hover，不再只高亮左侧�
     w.unmount();
   }
 });
+
+it("字典按名称排序且不提供重排，支持内联复制并自动剥离秘密字段", async () => {
+  const secretRecordSchema: SchemaMeta = {
+    ...text,
+    kind: "object",
+    fields: {
+      catalog: {
+        schema: {
+          kind: "record",
+          title: "目录",
+          optional: false,
+          hasDefault: true,
+          defaultValue: {},
+          recordValue: {
+            kind: "object",
+            title: "条目",
+            optional: false,
+            hasDefault: false,
+            fields: {
+              name: { schema: { ...text, title: "名称" } },
+              apiKey: { schema: { ...text, title: "密钥", secret: true } },
+            },
+          },
+        },
+      },
+    },
+  };
+  const w = mount(SchemaSettingsPage, {
+    props: {
+      schema: secretRecordSchema,
+      values: {
+        catalog: {
+          zulu: { name: "Z", apiKey: "secret-z" },
+          alpha: { name: "A", apiKey: "secret-a" },
+        },
+      },
+      overrides: {},
+      path: ["catalog"],
+    },
+  });
+  try {
+    expect(w.findAll("button[data-setting-entry]").map((b) => b.text())).toEqual([
+      "alpha",
+      "zulu",
+    ]);
+    expect(w.find("[data-drag-handle]").exists()).toBe(false);
+    expect(w.find('button[title="上移条目"]').exists()).toBe(false);
+
+    await w.get('button[title="复制 alpha"]').trigger("click");
+    const input = w.get<HTMLInputElement>('input[aria-label="复制条目名称"]');
+    expect(input.element.value).toBe("alpha_copy");
+
+    await input.setValue("zulu");
+    await w.get('button[title="确认复制"]').trigger("submit");
+    expect(w.text()).toContain("名称已存在");
+
+    await input.setValue("alpha_v2");
+    await w.get('button[title="确认复制"]').trigger("submit");
+    expect(w.emitted("edit")?.at(-1)).toEqual([
+      ["catalog", "alpha_v2"],
+      { name: "A" },
+    ]);
+    expect(w.emitted("navigate")?.at(-1)).toEqual([["catalog", "alpha_v2"]]);
+  } finally {
+    w.unmount();
+  }
+});
+
+it("数组支持复制与手柄拖拽调整顺序（独立模式与托管结构模式）", async () => {
+  const item: SchemaMeta = {
+    ...text,
+    kind: "object",
+    fields: {
+      label: { schema: { ...text, title: "标签" } },
+      secret: { schema: { ...text, title: "密钥", secret: true } },
+    },
+  };
+  const root: SchemaMeta = {
+    ...text,
+    kind: "object",
+    fields: {
+      routes: { schema: { ...text, kind: "array", item } },
+    },
+  };
+  const values = {
+    routes: [
+      { label: "first", secret: "s1" },
+      { label: "second", secret: "s2" },
+      { label: "third", secret: "s3" },
+    ],
+  };
+
+  const applyStructure = vi.fn().mockResolvedValue(true);
+  const controlled = mount(SchemaSettingsPage, {
+    props: {
+      schema: root,
+      values,
+      overrides: values,
+      path: ["routes"],
+      applyStructure,
+    },
+  });
+  try {
+    await controlled.get('button[title="复制 1. 条目"]').trigger("click");
+    expect(applyStructure).toHaveBeenCalledWith([
+      { type: "array", path: ["routes"], operation: "append", value: { label: "first" } },
+      { type: "array", path: ["routes"], operation: "move", from: 3, to: 1 },
+    ]);
+
+    const rows = controlled.findAll('[data-drag-group="rows"]');
+    rows.forEach((row, index) => {
+      vi.spyOn(row.element, "getBoundingClientRect").mockReturnValue({
+        top: index * 40,
+        bottom: index * 40 + 40,
+        left: 0,
+        right: 200,
+        width: 200,
+        height: 40,
+        x: 0,
+        y: index * 40,
+        toJSON: () => ({}),
+      });
+    });
+    const firstHandle = rows[0]!.get("[data-drag-handle]");
+    await firstHandle.trigger("pointerdown", {
+      pointerId: 1,
+      button: 0,
+      isPrimary: true,
+      clientX: 10,
+      clientY: 20,
+    });
+    window.dispatchEvent(
+      new PointerEvent("pointermove", { pointerId: 1, clientX: 10, clientY: 115 }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointerup", { pointerId: 1, clientX: 10, clientY: 115 }),
+    );
+    expect(applyStructure).toHaveBeenLastCalledWith({
+      type: "array",
+      path: ["routes"],
+      operation: "move",
+      from: 0,
+      to: 2,
+    });
+  } finally {
+    controlled.unmount();
+  }
+});

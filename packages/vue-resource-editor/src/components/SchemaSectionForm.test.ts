@@ -1,5 +1,5 @@
 import { mount } from "@vue/test-utils";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import SchemaSectionForm from "./SchemaSectionForm.vue";
 import SchemaField from "./SchemaField.vue";
 import type { SchemaMeta } from "../types";
@@ -204,4 +204,93 @@ it("紧凑表单支持 toggleField、variantBy、preview 与秘密字段", async
   await directForm.get("button").trigger("click");
   expect(directForm.emitted("reset")?.at(-1)).toEqual([["token"]]);
   directForm.unmount();
+});
+
+it("紧凑表单数组支持复制（剥离秘密字段）与拖拽调整顺序", async () => {
+  const schema = leaf("object", {
+    fields: {
+      pricing: {
+        schema: leaf("array", {
+          title: "价格",
+          item: leaf("object", {
+            fields: {
+              currency: { schema: leaf("string", { title: "币种" }) },
+              token: { schema: leaf("string", { title: "凭据", secret: true }) },
+            },
+          }),
+        }),
+      },
+    },
+  });
+  const values = {
+    pricing: [
+      { currency: "USD", token: "secret-1" },
+      { currency: "EUR", token: "secret-2" },
+    ],
+  };
+  const w = mount(SchemaSectionForm, { props: { schema, values } });
+  try {
+    await w
+      .findAll("button")
+      .find((button) => button.text() === "复制")!
+      .trigger("click");
+    expect(w.emitted("edit")?.at(-1)).toEqual([
+      ["pricing"],
+      [
+        { currency: "USD", token: "secret-1" },
+        { currency: "USD" },
+        { currency: "EUR", token: "secret-2" },
+      ],
+    ]);
+
+    const itemRows = w.findAll('[data-drag-index]');
+    const group0 = itemRows.filter((row) => row.attributes("data-drag-index") === "0");
+    const group1 = itemRows.filter((row) => row.attributes("data-drag-index") === "1");
+    group0.forEach((row, i) =>
+      vi.spyOn(row.element, "getBoundingClientRect").mockReturnValue({
+        top: i * 30,
+        bottom: i * 30 + 30,
+        left: 0,
+        right: 200,
+        width: 200,
+        height: 30,
+        x: 0,
+        y: i * 30,
+        toJSON: () => ({}),
+      }),
+    );
+    group1.forEach((row, i) =>
+      vi.spyOn(row.element, "getBoundingClientRect").mockReturnValue({
+        top: 90 + i * 30,
+        bottom: 90 + i * 30 + 30,
+        left: 0,
+        right: 200,
+        width: 200,
+        height: 30,
+        x: 0,
+        y: 90 + i * 30,
+        toJSON: () => ({}),
+      }),
+    );
+
+    await w.findAll("[data-drag-handle]")[0]!.trigger("pointerdown", {
+      pointerId: 1,
+      button: 0,
+      isPrimary: true,
+      clientX: 10,
+      clientY: 15,
+    });
+    window.dispatchEvent(
+      new PointerEvent("pointermove", { pointerId: 1, clientX: 10, clientY: 150 }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointerup", { pointerId: 1, clientX: 10, clientY: 150 }),
+    );
+    expect(w.emitted("edit")?.at(-1)).toEqual([
+      ["pricing"],
+      [values.pricing[1], values.pricing[0]],
+    ]);
+  } finally {
+    w.unmount();
+  }
 });

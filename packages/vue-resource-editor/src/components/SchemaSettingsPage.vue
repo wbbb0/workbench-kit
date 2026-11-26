@@ -10,6 +10,7 @@ import {
 } from "vue";
 import {
   applyVariantChange,
+  cloneValueWithoutSecrets,
   evaluateSchemaPreview,
   isObjectToggleActive,
   ownProperty,
@@ -24,6 +25,10 @@ import {
   RotateCcw,
   ArrowUp,
   ArrowDown,
+  Copy,
+  GripVertical,
+  Check,
+  X,
 } from "lucide-vue-next";
 import {
   WorkbenchBreadcrumbs,
@@ -36,9 +41,13 @@ import {
 } from "../settingsPageState";
 import SchemaField from "./SchemaField.vue";
 import SchemaSecretInput from "./SchemaSecretInput.vue";
+import { useArrayDragReorder } from "../composables/useArrayDragReorder";
 import type { SchemaMeta } from "../types";
 import {
+  compareRecordKeys,
   initialSettingValue,
+  isValidRecordKey,
+  nextDuplicateRecordKey,
   settingAt,
   settingBranch,
   settingKey,
@@ -75,7 +84,9 @@ const props = withDefaults(
     selectedPath?: string[];
     returnPath?: string[];
     structurePending?: boolean;
-    applyStructure?: (edit: SettingsStructureEdit) => Promise<boolean>;
+    applyStructure?: (
+      edit: SettingsStructureEdit | SettingsStructureEdit[],
+    ) => Promise<boolean>;
   }>(),
   {
     showHeader: true,
@@ -159,6 +170,23 @@ onActivated(restorePosition);
 const names = ui.names;
 const error = ref("");
 const structureError = ref("");
+const duplicatingKey = ref<string | null>(null);
+const duplicateName = ref("");
+const duplicateError = ref("");
+const duplicateInput = ref<HTMLInputElement | HTMLInputElement[]>();
+const { startDrag: startRowDrag, dropClasses } = useArrayDragReorder(
+  (_group, from, to) => {
+    moveEntryTo(from, to);
+  },
+);
+watch(
+  () => settingKey(props.path),
+  () => {
+    duplicatingKey.value = null;
+    duplicateName.value = "";
+    duplicateError.value = "";
+  },
+);
 const original = computed(() =>
   settingAt(props.schema, props.values, props.path),
 );
@@ -236,17 +264,19 @@ const rows = computed<PageRow[]>(() => {
     });
   if (node.kind === "record") {
     const recordObj = (currentValue.value ?? {}) as Record<string, unknown>;
-    return Object.keys(recordObj).map((key) => {
-      const preview = evaluateSchemaPreview(node.recordValue!, recordObj[key]);
-      return {
-        key,
-        schema: node.recordValue!,
-        path: [...props.path, key],
-        title: key,
-        ...(preview ? { preview } : {}),
-        entry: true,
-      };
-    });
+    return Object.keys(recordObj)
+      .sort(compareRecordKeys)
+      .map((key) => {
+        const preview = evaluateSchemaPreview(node.recordValue!, recordObj[key]);
+        return {
+          key,
+          schema: node.recordValue!,
+          path: [...props.path, key],
+          title: key,
+          ...(preview ? { preview } : {}),
+          entry: true,
+        };
+      });
   }
   if (node.kind === "object") {
     if (node.variantBy && node.variants && node.optional && currentValue.value === undefined) {
@@ -302,11 +332,13 @@ const options = (schema: SchemaMeta, path: string[]) =>
   props.referenceOptions?.[settingKey([...path.slice(0, -1), "*"])] ??
   Object.keys(
     (settingValue(props.values, schema.reference?.path ?? []) ?? {}) as object,
-  ).map((value) => ({
-    value,
-    label: value,
-    group: undefined as string | undefined,
-  }));
+  )
+    .sort(compareRecordKeys)
+    .map((value) => ({
+      value,
+      label: value,
+      group: undefined as string | undefined,
+    }));
 const inlineField = (schema: SchemaMeta) =>
   schema.kind !== "string" || !!schema.reference || !!schema.format;
 const inputValue = (path: string[]) =>
@@ -335,27 +367,73 @@ const go = (path: string[]) => {
   if (props.searchEnabled) query.value = "";
   emit("navigate", path);
 };
+function validateNewRecordKey(rawKey: string): string | { error: string } {
+  const key = rawKey.trim();
+  if (!isValidRecordKey(key)) return { error: "请输入有效的条目名称" };
+  const recordObj = (settingValue(props.values, props.path) ?? {}) as object;
+  if (Object.hasOwn(recordObj, key)) return { error: "名称已存在" };
+  return key;
+}
+
 function add() {
-  const key = (names[settingKey(props.path)] ?? "").trim();
-  if (!key || ["__proto__", "constructor", "prototype"].includes(key)) {
-    error.value = "请输入有效的条目名称";
+  const validated = validateNewRecordKey(names[settingKey(props.path)] ?? "");
+  if (typeof validated !== "string") {
+    error.value = validated.error;
     return;
   }
-  if (
-    Object.hasOwn((settingValue(props.values, props.path) ?? {}) as object, key)
-  ) {
-    error.value = "名称已存在";
-    return;
-  }
+  error.value = "";
   emit(
     "edit",
-    [...props.path, key],
+    [...props.path, validated],
     initialSettingValue(current.value!.recordValue!),
   );
   names[settingKey(props.path)] = "";
-  go([...props.path, key]);
+  go([...props.path, validated]);
 }
-async function applyStructure(edit: SettingsStructureEdit) {
+
+function cloneEntrySource(entryPath: string[], entrySchema: SchemaMeta) {
+  const source = props.defaultsAsPlaceholders
+    ? (settingValue(props.overrides, entryPath) ??
+      settingValue(props.values, entryPath))
+    : settingValue(props.values, entryPath);
+  const cloned = cloneValueWithoutSecrets(entrySchema, source);
+  return cloned === undefined ? initialSettingValue(entrySchema) : cloned;
+}
+
+async function startDuplicateRecord(row: PageRow) {
+  const recordObj = (currentValue.value ?? {}) as Record<string, unknown>;
+  duplicatingKey.value = row.key;
+  duplicateName.value = nextDuplicateRecordKey(recordObj, row.key);
+  duplicateError.value = "";
+  await nextTick();
+  const input = Array.isArray(duplicateInput.value)
+    ? duplicateInput.value[0]
+    : duplicateInput.value;
+  input?.focus();
+  input?.select();
+}
+
+function cancelDuplicateRecord() {
+  duplicatingKey.value = null;
+  duplicateName.value = "";
+  duplicateError.value = "";
+}
+
+function confirmDuplicateRecord(row: PageRow) {
+  const validated = validateNewRecordKey(duplicateName.value);
+  if (typeof validated !== "string") {
+    duplicateError.value = validated.error;
+    return;
+  }
+  const cloned = cloneEntrySource(row.path, row.schema);
+  cancelDuplicateRecord();
+  emit("edit", [...props.path, validated], cloned);
+  go([...props.path, validated]);
+}
+
+async function applyStructure(
+  edit: SettingsStructureEdit | SettingsStructureEdit[],
+) {
   structureError.value = "";
   try {
     await props.applyStructure?.(edit);
@@ -381,6 +459,32 @@ async function addArrayItem() {
   emit("edit", props.path, items);
   go([...props.path, String(items.length - 1)]);
 }
+async function duplicateArrayEntry(row: PageRow) {
+  const index = Number(row.key);
+  const items = [
+    ...((settingValue(props.values, props.path) ?? []) as unknown[]),
+  ];
+  const value = cloneEntrySource(row.path, row.schema);
+  if (props.applyStructure) {
+    const edits: SettingsStructureEdit[] = [
+      { type: "array", path: props.path, operation: "append", value },
+    ];
+    if (index + 1 < items.length) {
+      edits.push({
+        type: "array",
+        path: props.path,
+        operation: "move",
+        from: items.length,
+        to: index + 1,
+      });
+    }
+    await applyStructure(edits);
+    return;
+  }
+  items.splice(index + 1, 0, value);
+  emit("edit", props.path, items);
+  go([...props.path, String(index + 1)]);
+}
 function removeEntry(path: string[]) {
   if (current.value?.kind !== "array") {
     if (props.applyStructure) void applyStructure({ type: "reset", path });
@@ -402,13 +506,11 @@ function removeEntry(path: string[]) {
   items.splice(Number(path.at(-1)), 1);
   emit("edit", props.path, items);
 }
-function moveEntry(path: string[], offset: number) {
+function moveEntryTo(from: number, to: number) {
   const items = [
     ...((settingValue(props.values, props.path) ?? []) as unknown[]),
   ];
-  const from = Number(path.at(-1)),
-    to = from + offset;
-  if (to < 0 || to >= items.length) return;
+  if (to < 0 || to >= items.length || from === to) return;
   if (props.applyStructure) {
     void applyStructure({
       type: "array",
@@ -419,8 +521,12 @@ function moveEntry(path: string[], offset: number) {
     });
     return;
   }
-  [items[from], items[to]] = [items[to], items[from]];
+  items.splice(to, 0, ...items.splice(from, 1));
   emit("edit", props.path, items);
+}
+function moveEntry(path: string[], offset: number) {
+  const from = Number(path.at(-1));
+  moveEntryTo(from, from + offset);
 }
 async function changeVariant(event: Event) {
   const select = event.target as HTMLSelectElement;
@@ -501,7 +607,12 @@ async function changeObjectVariant(event: Event) {
         :class="showTitle === false ? 'w-full' : 'w-36'"
       />
     </header>
-    <div ref="content" @scroll="savePosition" class="min-h-0 flex-1 overflow-auto">
+    <div
+      ref="content"
+      data-drag-container
+      @scroll="savePosition"
+      class="min-h-0 flex-1 overflow-auto"
+    >
       <p v-if="structureError" role="alert" class="p-3 text-sm text-danger">
         {{ structureError }}
       </p>
@@ -664,8 +775,15 @@ async function changeObjectVariant(event: Event) {
           v-for="row in rows"
           :key="settingKey(row.path)"
           :data-setting-path="settingKey(row.path)"
+          :data-drag-group="current?.kind === 'array' ? 'rows' : undefined"
+          :data-drag-index="current?.kind === 'array' ? row.key : undefined"
           tabindex="-1"
-          class="border-b border-border-default"
+          class="border-b border-border-default transition-[opacity,box-shadow]"
+          :class="
+            current?.kind === 'array'
+              ? dropClasses('rows', Number(row.key))
+              : []
+          "
         >
           <div
             v-if="complex(row.schema)"
@@ -677,6 +795,18 @@ async function changeObjectVariant(event: Event) {
               row.toggle && !row.toggle.active ? '' : 'hover:bg-surface-hover',
             ]"
           >
+            <button
+              v-if="current?.kind === 'array'"
+              type="button"
+              title="拖动调整顺序"
+              aria-label="拖动调整顺序"
+              data-drag-handle
+              class="ml-2 flex shrink-0 touch-none items-center rounded p-1 text-text-muted enabled:cursor-grab enabled:hover:text-text-primary active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-35"
+              :disabled="disabled || structurePending || rows.length <= 1"
+              @pointerdown="startRowDrag('rows', Number(row.key), $event)"
+            >
+              <GripVertical :size="15" />
+            </button>
             <input
               v-if="row.toggle"
               type="checkbox"
@@ -724,7 +854,10 @@ async function changeObjectVariant(event: Event) {
               <ChevronRight :size="16" />
             </button>
             <div
-              v-if="current?.kind === 'array' || row.entry"
+              v-if="
+                current?.kind === 'array' ||
+                (row.entry && !current?.recordOverrides)
+              "
               class="mr-3 flex shrink-0 items-center gap-1"
             >
               <template v-if="current?.kind === 'array'">
@@ -746,7 +879,24 @@ async function changeObjectVariant(event: Event) {
                   "
                   @click="moveEntry(row.path, 1)"
                 />
+                <WorkbenchIconButton
+                  :icon="Copy"
+                  :title="'复制 ' + row.title"
+                  size="sm"
+                  variant="secondary"
+                  :disabled="disabled || structurePending"
+                  @click="duplicateArrayEntry(row)"
+                />
               </template>
+              <WorkbenchIconButton
+                v-else-if="row.entry && !current?.recordOverrides"
+                :icon="Copy"
+                :title="'复制 ' + row.title"
+                size="sm"
+                variant="secondary"
+                :disabled="disabled || structurePending"
+                @click="startDuplicateRecord(row)"
+              />
               <WorkbenchIconButton
                 v-if="row.entry"
                 :icon="Trash2"
@@ -758,10 +908,60 @@ async function changeObjectVariant(event: Event) {
               />
             </div>
           </div>
+          <form
+            v-if="
+              current?.kind === 'record' &&
+              !current?.recordOverrides &&
+              duplicatingKey === row.key
+            "
+            class="border-t border-border-default bg-surface-subtle/50 px-3 py-2"
+            @submit.prevent="confirmDuplicateRecord(row)"
+            @keydown.esc.prevent="cancelDuplicateRecord"
+          >
+            <div class="flex items-center gap-2">
+              <input
+                ref="duplicateInput"
+                v-model="duplicateName"
+                aria-label="复制条目名称"
+                placeholder="新条目名称"
+                class="input-base min-w-0 flex-1 px-2 py-1 text-sm"
+                :disabled="disabled || structurePending"
+              />
+              <WorkbenchIconButton
+                :icon="Check"
+                title="确认复制"
+                size="sm"
+                type="submit"
+                :disabled="disabled || structurePending"
+              />
+              <WorkbenchIconButton
+                :icon="X"
+                title="取消复制"
+                size="sm"
+                variant="secondary"
+                @click="cancelDuplicateRecord"
+              />
+            </div>
+            <p v-if="duplicateError" role="alert" class="mt-1 text-xs text-danger">
+              {{ duplicateError }}
+            </p>
+          </form>
           <div
-            v-else
+            v-if="!complex(row.schema)"
             class="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2"
           >
+            <button
+              v-if="current?.kind === 'array'"
+              type="button"
+              title="拖动调整顺序"
+              aria-label="拖动调整顺序"
+              data-drag-handle
+              class="flex shrink-0 touch-none items-center rounded p-1 text-text-muted enabled:cursor-grab enabled:hover:text-text-primary active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-35"
+              :disabled="disabled || structurePending || rows.length <= 1"
+              @pointerdown="startRowDrag('rows', Number(row.key), $event)"
+            >
+              <GripVertical :size="15" />
+            </button>
             <label
               class="min-w-0 flex-1 text-sm"
               :class="inlineField(row.schema) ? 'min-w-[min(100%,8rem)]' : ''"
@@ -795,6 +995,14 @@ async function changeObjectVariant(event: Event) {
                   Number(row.key) === rows.length - 1
                 "
                 @click="moveEntry(row.path, 1)"
+              />
+              <WorkbenchIconButton
+                :icon="Copy"
+                :title="'复制 ' + row.title"
+                size="sm"
+                variant="secondary"
+                :disabled="disabled || structurePending"
+                @click="duplicateArrayEntry(row)"
               />
             </template>
             <WorkbenchIconButton

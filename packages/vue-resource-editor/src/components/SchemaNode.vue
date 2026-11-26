@@ -3,6 +3,7 @@ import { ref, computed, watch } from "vue";
 import {
   applyVariantChange,
   cloneJsonValue,
+  cloneValueWithoutSecrets,
   evaluateSchemaPreview,
   initialValueForSchema,
   isObjectToggleActive,
@@ -11,13 +12,15 @@ import {
   resolveObjectVariantKey,
   resolveObjectVariantMeta,
 } from "@workbench-kit/schema";
-import { Plus, Trash2, ArrowUp, ArrowDown, Pencil, Check, Undo2, Copy, Play } from "lucide-vue-next";
+import { Plus, Trash2, ArrowUp, ArrowDown, Pencil, Check, Undo2, Copy, Play, GripVertical } from "lucide-vue-next";
 import { projectSchemaVariant } from "../schemaVariant";
 import SchemaField from "./SchemaField.vue";
 import GroupedOptionPicker from "./GroupedOptionPicker.vue";
 import { TreeNodeShell } from "@workbench-kit/vue-workbench";
 import type { EditorFeatures, EditorRecordMutationEvent, EditorNodeAction, EditorNodeActions, UiNode } from "../types";
 import { canUnsetNodeValue, deepEqual, removeValueAtPathAndPrune, type PathSegment } from "../editorState";
+import { compareRecordKeys, nextDuplicateRecordKey, settingKey } from "../settingsPages";
+import { useArrayDragReorder } from "../composables/useArrayDragReorder";
 
 type HeaderAction = EditorNodeAction;
 type HeaderActionIcon = EditorNodeAction["icon"];
@@ -375,24 +378,37 @@ function removeArrayItem(index: number) {
   emit("update:modelValue", next);
 }
 
-function moveArrayItem(index: number, offset: -1 | 1) {
-  const targetIndex = index + offset;
-  if (targetIndex < 0 || targetIndex >= displayedItems.value.length) return;
+const arrayDragGroup = computed(() => settingKey(path.value.map(String)));
+const { startDrag: startArrayDrag, dropClasses: arrayDropClasses } = useArrayDragReorder((group, from, to) => {
+  if (group === arrayDragGroup.value) moveArrayItemTo(from, to);
+});
+
+function moveArrayItemTo(index: number, targetIndex: number) {
+  if (targetIndex < 0 || targetIndex >= displayedItems.value.length || targetIndex === index) return;
   const next = [...displayedItems.value];
   const [entry] = next.splice(index, 1);
   next.splice(targetIndex, 0, entry);
   emit("update:modelValue", next);
 }
 
+function moveArrayItem(index: number, offset: -1 | 1) {
+  moveArrayItemTo(index, index + offset);
+}
+
 function duplicateArrayItem(index: number) {
   const next = [...displayedItems.value];
-  const copy = cloneJsonValue(next[index]);
-  next.splice(index + 1, 0, copy);
+  const itemSchema = props.node.kind === "array" ? props.node.item.schema : undefined;
+  const copy = itemSchema
+    ? cloneValueWithoutSecrets(itemSchema, next[index])
+    : cloneJsonValue(next[index]);
+  next.splice(index + 1, 0, copy === undefined ? null : copy);
   emit("update:modelValue", next);
 }
 
 const displayedRecord = computed(() => props.modelValue !== undefined ? asObj(props.modelValue) : asObj(props.effectiveValue));
-const recordEntries = computed(() => Object.entries(displayedRecord.value));
+const recordEntries = computed(() =>
+  Object.entries(displayedRecord.value).sort(([a], [b]) => compareRecordKeys(a, b)),
+);
 const inheritedRecord = computed(() => asObj(props.inherited));
 const defaultRecord = computed(() => asObj(props.defaultValue));
 const storedRecord = computed(() => asObj(props.storedValue));
@@ -448,18 +464,13 @@ async function removeRecordEntry(key: string) {
 
 function duplicateRecordEntry(key: string) {
   const next = cloneRecord(displayedRecord.value);
-  const copy = cloneJsonValue(next[key]);
-  let newKey = `${key}_copy`;
-  let suffix = 2;
-  while (newKey in next) {
-    newKey = `${key}_copy${suffix}`;
-    suffix += 1;
-  }
-  // insert right after the original key by rebuilding entry order
-  const entries = Object.entries(next);
-  const insertAt = entries.findIndex(([k]) => k === key) + 1;
-  entries.splice(insertAt, 0, [newKey, copy]);
-  emit("update:modelValue", Object.fromEntries(entries));
+  const valueSchema = props.node.kind === "record" ? props.node.value.schema : undefined;
+  const copy = valueSchema
+    ? cloneValueWithoutSecrets(valueSchema, next[key])
+    : cloneJsonValue(next[key]);
+  const newKey = nextDuplicateRecordKey(next, key);
+  next[newKey] = copy === undefined ? {} : copy;
+  emit("update:modelValue", next);
 }
 
 async function renameRecordKey(oldKey: string, rawKey: string) {
@@ -494,18 +505,7 @@ async function commitRecordMutation(event: EditorRecordMutationEvent, commit: ()
   }
 }
 
-function moveRecordEntry(key: string, offset: -1 | 1) {
-  const entries = recordEntries.value.map(([entryKey, value]) => [entryKey, value] as const);
-  const index = entries.findIndex(([entryKey]) => entryKey === key);
-  const targetIndex = index + offset;
-  if (index < 0 || targetIndex < 0 || targetIndex >= entries.length) return;
-  const [entry] = entries.splice(index, 1);
-  if (!entry) return;
-  entries.splice(targetIndex, 0, entry);
-  emit("update:modelValue", Object.fromEntries(entries));
-}
-
-function recordHeaderActions(key: string, idx: number): HeaderAction[] {
+function recordHeaderActions(key: string): HeaderAction[] {
   return [
     editingRecordKey.value === key
       ? {
@@ -523,20 +523,6 @@ function recordHeaderActions(key: string, idx: number): HeaderAction[] {
             editingRecordKey.value = key;
           }
         },
-    {
-      key: `record-up-${key}`,
-      icon: "up",
-      title: "上移",
-      disabled: idx === 0,
-      onClick: () => moveRecordEntry(key, -1)
-    },
-    {
-      key: `record-down-${key}`,
-      icon: "down",
-      title: "下移",
-      disabled: idx === recordEntries.value.length - 1,
-      onClick: () => moveRecordEntry(key, 1)
-    },
     {
       key: `record-copy-${key}`,
       icon: "copy",
@@ -1009,8 +995,27 @@ function onUnionSelect(event: Event) {
         </button>
       </template>
 
-      <div class="ml-1.5 border-l border-border-default pl-4">
-        <div v-for="(item, idx) in displayedItems" :key="idx" class="py-1">
+      <div data-drag-container class="ml-1.5 border-l border-border-default pl-4">
+        <div
+          v-for="(item, idx) in displayedItems"
+          :key="idx"
+          :data-drag-group="arrayDragGroup"
+          :data-drag-index="idx"
+          class="flex items-start gap-1 py-1 transition-[opacity,box-shadow]"
+          :class="arrayDropClasses(arrayDragGroup, idx)"
+        >
+          <button
+            v-if="!interactionsDisabled"
+            type="button"
+            title="拖动调整顺序"
+            aria-label="拖动调整顺序"
+            data-drag-handle
+            class="mt-1.5 flex shrink-0 touch-none items-center rounded p-0.5 text-text-muted enabled:cursor-grab enabled:hover:text-text-primary active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-35"
+            :disabled="displayedItems.length <= 1"
+            @pointerdown="startArrayDrag(arrayDragGroup, idx, $event)"
+          >
+            <GripVertical :size="12" />
+          </button>
           <SchemaNode
             :node="node.item"
             :field-key="isComplexNode(node.item) ? undefined : `项目 ${idx + 1}`"
@@ -1086,7 +1091,7 @@ function onUnionSelect(event: Event) {
       </template>
 
       <div class="ml-1.5 border-l border-border-default pl-4">
-        <div v-for="([key, value], idx) in recordEntries" :key="key" class="py-1">
+        <div v-for="[key] in recordEntries" :key="key" class="py-1">
           <SchemaNode
             :node="node.value"
             :field-key="isComplexNode(node.value) ? undefined : key"
@@ -1094,7 +1099,7 @@ function onUnionSelect(event: Event) {
             :header-editing="editingRecordKey === key"
             :header-edit-value="key"
             :header-edit-placeholder="'输入 key'"
-            :header-actions="interactionsDisabled ? [] : recordHeaderActions(key, idx)"
+            :header-actions="interactionsDisabled ? [] : recordHeaderActions(key)"
             :model-value="asObj(modelValue)[key]"
             :inherited="inheritedRecordValue(key)"
             :default-value="defaultRecordValue(key)"

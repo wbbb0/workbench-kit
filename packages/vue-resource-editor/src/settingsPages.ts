@@ -12,6 +12,30 @@ import type { SchemaMeta } from "./types.js";
 
 export const settingKey = (path: string[]) => JSON.stringify(path);
 
+export function compareRecordKeys(a: string, b: string): number {
+  return a.localeCompare(b);
+}
+
+export function isValidRecordKey(key: string): boolean {
+  return (
+    key.length > 0 &&
+    !["__proto__", "constructor", "prototype"].includes(key)
+  );
+}
+
+export function nextDuplicateRecordKey(
+  record: Record<string, unknown>,
+  sourceKey: string,
+): string {
+  let candidate = `${sourceKey}_copy`;
+  let suffix = 2;
+  while (Object.hasOwn(record, candidate)) {
+    candidate = `${sourceKey}_copy${suffix}`;
+    suffix += 1;
+  }
+  return candidate;
+}
+
 export function settingValue(root: unknown, path: string[]): unknown {
   return valueAtPath(root, path);
 }

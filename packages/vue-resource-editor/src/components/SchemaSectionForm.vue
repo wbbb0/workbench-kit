@@ -1,12 +1,20 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { applyVariantChange, ownProperty } from "@workbench-kit/schema";
+import {
+  applyVariantChange,
+  cloneValueWithoutSecrets,
+  ownProperty,
+} from "@workbench-kit/schema";
+import { GripVertical } from "lucide-vue-next";
 import { WorkbenchButton } from "@workbench-kit/vue-workbench";
 import SchemaField from "./SchemaField.vue";
 import SchemaSecretInput from "./SchemaSecretInput.vue";
+import { useArrayDragReorder } from "../composables/useArrayDragReorder";
 import type { SchemaMeta } from "../types";
 import {
+  compareRecordKeys,
   initialSettingValue,
+  settingAt,
   settingKey,
   settingValue,
   settingBranch,
@@ -39,6 +47,66 @@ const emit = defineEmits<{
 }>();
 
 const rows = computed(() => schemaSectionRows(props.schema, props.values));
+const rowDragTargets = computed(() => {
+  const targets: (
+    | { group: string; path: string[]; index: number; isFirst: boolean; isLast: boolean }
+    | undefined
+  )[] = [];
+  let active:
+    | { group: string; path: string[]; prefix: string[]; index: number }
+    | undefined;
+  for (const row of rows.value) {
+    if (row.arrayEntry) {
+      const group = settingKey(row.arrayEntry.path);
+      active = {
+        group,
+        path: row.arrayEntry.path,
+        prefix: [...row.arrayEntry.path, String(row.arrayEntry.index)],
+        index: row.arrayEntry.index,
+      };
+      targets.push({
+        group,
+        path: active.path,
+        index: active.index,
+        isFirst: true,
+        isLast: false,
+      });
+      continue;
+    }
+    if (
+      active &&
+      row.path.length >= active.prefix.length &&
+      active.prefix.every((segment, idx) => row.path[idx] === segment)
+    ) {
+      targets.push({
+        group: active.group,
+        path: active.path,
+        index: active.index,
+        isFirst: false,
+        isLast: false,
+      });
+    } else {
+      active = undefined;
+      targets.push(undefined);
+    }
+  }
+  for (let i = 0; i < targets.length; i += 1) {
+    const current = targets[i];
+    const next = targets[i + 1];
+    if (
+      current &&
+      (!next || next.group !== current.group || next.index !== current.index)
+    ) {
+      current.isLast = true;
+    }
+  }
+  return targets;
+});
+const { startDrag: startArrayDrag, dropClasses: arrayDropClasses } =
+  useArrayDragReorder((group, from, to) => {
+    const target = rowDragTargets.value.find((item) => item?.group === group);
+    if (target) moveTo(target.path, from, to);
+  });
 
 function arrayItems(path: string[]) {
   const value = settingValue(props.values, path);
@@ -49,20 +117,36 @@ function add(row: SectionRow) {
   items.push(initialSettingValue(row.schema.item!));
   emit("edit", row.path, items);
 }
+function duplicate(row: SectionRow) {
+  if (!row.arrayEntry) return;
+  const { path, index } = row.arrayEntry;
+  const items = arrayItems(path);
+  const itemSchema = settingAt(props.schema, props.values, path)?.item;
+  const copy = itemSchema
+    ? cloneValueWithoutSecrets(itemSchema, items[index])
+    : items[index];
+  items.splice(
+    index + 1,
+    0,
+    copy === undefined ? initialSettingValue(row.schema) : copy,
+  );
+  emit("edit", path, items);
+}
 function remove(row: SectionRow) {
   if (!row.arrayEntry) return;
   const items = arrayItems(row.arrayEntry.path);
   items.splice(row.arrayEntry.index, 1);
   emit("edit", row.arrayEntry.path, items);
 }
+function moveTo(path: string[], index: number, next: number) {
+  const items = arrayItems(path);
+  if (next < 0 || next >= items.length || index === next) return;
+  items.splice(next, 0, ...items.splice(index, 1));
+  emit("edit", path, items);
+}
 function move(row: SectionRow, offset: number) {
   if (!row.arrayEntry) return;
-  const { path, index } = row.arrayEntry,
-    items = arrayItems(path),
-    next = index + offset;
-  if (next < 0 || next >= items.length) return;
-  [items[index], items[next]] = [items[next], items[index]];
-  emit("edit", path, items);
+  moveTo(row.arrayEntry.path, row.arrayEntry.index, row.arrayEntry.index + offset);
 }
 function variant(row: SectionRow, event: Event) {
   if (row.variant) {
@@ -92,11 +176,13 @@ function referenceList(schema: SchemaMeta, path: string[]) {
     props.referenceOptions?.[settingKey([...path.slice(0, -1), "*"])] ??
     Object.keys(
       (settingValue(props.values, schema.reference?.path ?? []) ?? {}) as object,
-    ).map((value) => ({
-      value,
-      label: value,
-      group: undefined as string | undefined,
-    }))
+    )
+      .sort(compareRecordKeys)
+      .map((value) => ({
+        value,
+        label: value,
+        group: undefined as string | undefined,
+      }))
   );
 }
 function toggleChecked(toggle: NonNullable<SectionRow["toggle"]>): boolean {
@@ -128,19 +214,52 @@ const issuesFor = (path: string[]) =>
 </script>
 <template>
   <div
+    data-drag-container
     class="scrollbar-thin min-h-0 flex-1 overflow-y-auto"
     aria-label="分区配置表单"
   >
     <div
-      v-for="row in rows"
+      v-for="(row, rowIndex) in rows"
       :key="row.kind + settingKey(row.path)"
       :data-setting-path="settingKey(row.path)"
-      class="border-b border-border-default px-3 py-2"
+      :data-drag-group="rowDragTargets[rowIndex]?.group"
+      :data-drag-index="rowDragTargets[rowIndex]?.index"
+      class="border-b border-border-default px-3 py-2 transition-[opacity,box-shadow]"
+      :class="
+        rowDragTargets[rowIndex]
+          ? arrayDropClasses(
+              rowDragTargets[rowIndex]!.group,
+              rowDragTargets[rowIndex]!.index,
+              {
+                allowBefore: rowDragTargets[rowIndex]!.isFirst,
+                allowAfter: rowDragTargets[rowIndex]!.isLast,
+              },
+            )
+          : []
+      "
     >
       <div
         v-if="row.kind === 'heading' || row.kind === 'array'"
         class="flex flex-wrap items-center gap-2"
       >
+        <button
+          v-if="row.arrayEntry"
+          type="button"
+          title="拖动调整顺序"
+          aria-label="拖动调整顺序"
+          data-drag-handle
+          class="flex shrink-0 touch-none items-center rounded p-0.5 text-text-muted enabled:cursor-grab enabled:hover:text-text-primary active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-35"
+          :disabled="disabled || arrayItems(row.arrayEntry.path).length <= 1"
+          @pointerdown="
+            startArrayDrag(
+              settingKey(row.arrayEntry.path),
+              row.arrayEntry.index,
+              $event,
+            )
+          "
+        >
+          <GripVertical :size="14" />
+        </button>
         <input
           v-if="row.toggle"
           :id="'section-' + settingKey(row.toggle.path)"
@@ -186,6 +305,11 @@ const issuesFor = (path: string[]) =>
               row.arrayEntry.index >= arrayItems(row.arrayEntry.path).length - 1
             "
             @click="move(row, 1)" /><WorkbenchButton
+            label="复制"
+            size="sm"
+            variant="secondary"
+            :disabled="disabled"
+            @click="duplicate(row)" /><WorkbenchButton
             label="删除此项"
             size="sm"
             variant="danger"

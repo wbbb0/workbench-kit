@@ -14,5 +14,6 @@ export * from "./settingsPages.js";
 export * from "./settingsPageState.js";
 
 export { default as SchemaSectionForm } from "./components/SchemaSectionForm.vue";
+export * from "./composables/useArrayDragReorder.js";
 export * from "./schemaSections.js";
 export * from "./settingsActivation.js";

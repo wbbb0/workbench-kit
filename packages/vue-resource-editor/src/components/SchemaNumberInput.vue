@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { DURATION_SCALES, DURATION_UNITS } from "@workbench-kit/schema";
+import { resolveNumberScale } from "@workbench-kit/schema";
 import type { SchemaMeta } from "../types";
 const props = defineProps<{
   schema: SchemaMeta;
@@ -12,14 +12,12 @@ const props = defineProps<{
   preserveRawNumber?: boolean;
 }>();
 const emit = defineEmits<{ "update:modelValue": [value: unknown] }>();
-const units = DURATION_UNITS;
-const scales = DURATION_SCALES;
-const duration = computed(() => props.schema.format === "duration");
-const scale = ref(duration.value ? scales[props.schema.timescale ?? "ms"] : 1);
+const scaleSpec = computed(() => resolveNumberScale(props.schema));
+const scale = ref(scaleSpec.value?.defaultScale ?? 1);
 watch(
-  () => [props.schema.format, props.schema.timescale] as const,
+  () => [props.schema.format, props.schema.timescale, props.schema.byteScale] as const,
   () => {
-    scale.value = duration.value ? scales[props.schema.timescale ?? "ms"] : 1;
+    scale.value = scaleSpec.value?.defaultScale ?? 1;
   },
 );
 const display = computed(() =>
@@ -41,7 +39,7 @@ const step = computed(() =>
 );
 const bounded = computed(
   () =>
-    !duration.value &&
+    !scaleSpec.value &&
     props.schema.control !== "number" &&
     Number.isFinite(props.schema.min) &&
     Number.isFinite(props.schema.max) &&
@@ -62,7 +60,7 @@ function input(event: Event) {
     return;
   }
   const parsed = Number(raw);
-  if (duration.value && Number.isFinite(parsed))
+  if (scaleSpec.value && Number.isFinite(parsed))
     emit("update:modelValue", parsed * scale.value);
   else if (props.preserveRawNumber) emit("update:modelValue", raw);
   else emit("update:modelValue", Number.isFinite(parsed) ? parsed : null);
@@ -92,7 +90,7 @@ function input(event: Event) {
       :type="preserveRawNumber ? 'text' : 'number'"
       inputmode="decimal"
       class="input-base h-7 min-w-0 flex-1 px-1.5 py-0.5"
-      :class="bounded || duration ? 'w-20' : 'w-32'"
+      :class="bounded || scaleSpec ? 'w-20' : 'w-32'"
       :value="display"
       :placeholder="hint"
       :min="schema.min === undefined ? undefined : schema.min / scale"
@@ -102,13 +100,13 @@ function input(event: Event) {
       @input="input"
     />
     <select
-      v-if="duration"
+      v-if="scaleSpec"
       v-model.number="scale"
-      :aria-label="(schema.title || '时长') + '单位'"
+      :aria-label="(schema.title || scaleSpec.label) + '单位'"
       class="input-base h-7 shrink-0 px-1"
       :disabled="disabled"
     >
-      <option v-for="unit in units" :key="unit.scale" :value="unit.scale">
+      <option v-for="unit in scaleSpec.units" :key="unit.scale" :value="unit.scale">
         {{ unit.label }}
       </option>
     </select>
