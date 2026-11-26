@@ -389,3 +389,29 @@ it("支持 object.toggleField、object.variantBy 与 preview 展示", async () =
   });
   w.unmount();
 });
+
+it("集合或对象条目整行承载选中态与 hover，不再只高亮左侧按钮", () => {
+  const w = mount(SchemaSettingsPage, {
+    props: {
+      schema,
+      values: { catalog: { one: { name: "一号" } } },
+      overrides: {},
+      path: ["catalog"],
+      selectedPath: ["catalog", "one"],
+      showHeader: false,
+      showBackButton: false,
+      showBreadcrumbs: false,
+    },
+  });
+  try {
+    const row = w.get('[data-setting-path=\'["catalog","one"]\'] > div');
+    const button = row.get("button[data-setting-entry]");
+    expect(row.classes()).toContain("bg-surface-selected-muted");
+    expect(row.classes()).toContain("border-l-accent");
+    expect(row.classes()).toContain("hover:bg-surface-hover");
+    expect(button.classes()).not.toContain("bg-surface-selected");
+    expect(button.classes()).not.toContain("enabled:hover:bg-surface-hover");
+  } finally {
+    w.unmount();
+  }
+});

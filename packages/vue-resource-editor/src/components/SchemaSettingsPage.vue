@@ -667,7 +667,16 @@ async function changeObjectVariant(event: Event) {
           tabindex="-1"
           class="border-b border-border-default"
         >
-          <div v-if="complex(row.schema)" class="flex items-center">
+          <div
+            v-if="complex(row.schema)"
+            class="flex items-center border-l-2 transition-colors"
+            :class="[
+              selectedPath && settingKey(selectedPath) === settingKey(row.path)
+                ? 'border-l-accent bg-surface-selected-muted'
+                : 'border-l-transparent',
+              row.toggle && !row.toggle.active ? '' : 'hover:bg-surface-hover',
+            ]"
+          >
             <input
               v-if="row.toggle"
               type="checkbox"
@@ -692,14 +701,10 @@ async function changeObjectVariant(event: Event) {
               "
             />
             <button
-              class="flex min-w-0 flex-1 items-center justify-between gap-2 px-4 py-3 text-left text-sm enabled:hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50"
+              type="button"
+              class="flex min-w-0 flex-1 items-center justify-between gap-2 bg-transparent px-4 py-3 text-left text-sm enabled:cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
               data-setting-entry
               :disabled="row.toggle && !row.toggle.active"
-              :class="{
-                'bg-surface-selected':
-                  selectedPath &&
-                  settingKey(selectedPath) === settingKey(row.path),
-              }"
               :aria-current="
                 selectedPath &&
                 settingKey(selectedPath) === settingKey(row.path)
@@ -718,36 +723,40 @@ async function changeObjectVariant(event: Event) {
               </span>
               <ChevronRight :size="16" />
             </button>
-            <template v-if="current?.kind === 'array'">
+            <div
+              v-if="current?.kind === 'array' || row.entry"
+              class="mr-3 flex shrink-0 items-center gap-1"
+            >
+              <template v-if="current?.kind === 'array'">
+                <WorkbenchIconButton
+                  :icon="ArrowUp"
+                  title="上移条目"
+                  size="sm"
+                  :disabled="disabled || structurePending || row.key === '0'"
+                  @click="moveEntry(row.path, -1)"
+                />
+                <WorkbenchIconButton
+                  :icon="ArrowDown"
+                  title="下移条目"
+                  size="sm"
+                  :disabled="
+                    disabled ||
+                    structurePending ||
+                    Number(row.key) === rows.length - 1
+                  "
+                  @click="moveEntry(row.path, 1)"
+                />
+              </template>
               <WorkbenchIconButton
-                :icon="ArrowUp"
-                title="上移条目"
+                v-if="row.entry"
+                :icon="Trash2"
+                :title="'删除 ' + row.title"
                 size="sm"
-                :disabled="disabled || structurePending || row.key === '0'"
-                @click="moveEntry(row.path, -1)"
+                variant="secondary"
+                :disabled="disabled || structurePending"
+                @click="removeEntry(row.path)"
               />
-              <WorkbenchIconButton
-                :icon="ArrowDown"
-                title="下移条目"
-                size="sm"
-                :disabled="
-                  disabled ||
-                  structurePending ||
-                  Number(row.key) === rows.length - 1
-                "
-                @click="moveEntry(row.path, 1)"
-              />
-            </template>
-            <WorkbenchIconButton
-              v-if="row.entry"
-              :icon="Trash2"
-              :title="'删除 ' + row.title"
-              size="sm"
-              variant="secondary"
-              class="mr-3"
-              :disabled="disabled || structurePending"
-              @click="removeEntry(row.path)"
-            />
+            </div>
           </div>
           <div
             v-else
