@@ -1,4 +1,5 @@
 import type {
+  ByteSizeScale,
   DurationTimescale,
   ObjectFieldMeta,
   ObjectVariantMeta,
@@ -157,7 +158,10 @@ export function defineBoolean(
 export function defineNumber(
   title: string,
   defaultValue?: number,
-  extra: Partial<SchemaMeta> & { timescale?: DurationTimescale } = {},
+  extra: Partial<SchemaMeta> & {
+    timescale?: DurationTimescale;
+    byteScale?: ByteSizeScale;
+  } = {},
 ): TypedSchema<Record<string, never>, false, number> {
   return defineField<false, number>("number", title, {
     integer: true,

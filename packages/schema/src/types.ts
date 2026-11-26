@@ -5,6 +5,8 @@ export interface ActivationPolicy {
 
 export type DurationTimescale = "ms" | "s" | "min" | "h" | "d";
 
+export type ByteSizeScale = "B" | "KiB" | "MiB" | "GiB";
+
 export type SchemaPreview =
   | string
   | {
@@ -64,6 +66,8 @@ export interface SchemaMeta extends ActivationPolicy {
   step?: number;
   /** format=duration 的默认显示单位；数值存储为毫秒，缺省显示毫秒。 */
   timescale?: DurationTimescale;
+  /** format=byteSize 的默认显示单位；数值存储为字节，缺省显示 B。 */
+  byteScale?: ByteSizeScale;
   control?: "number" | "range";
   integer?: boolean;
   min?: number;

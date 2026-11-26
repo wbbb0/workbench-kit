@@ -1,5 +1,6 @@
 import type { SchemaMeta } from "./types.js";
 import {
+  cloneJsonValue,
   isPlainObject,
   ownProperty,
   resolveObjectFields,
@@ -198,4 +199,12 @@ export function renameSchemaReferences(
     if (schemas.length) setOwnProperty(value, key, nextChild);
   }
   return value;
+}
+
+export function cloneValueWithoutSecrets(
+  schema: SchemaMeta,
+  value: unknown,
+): unknown {
+  const copy = cloneJsonValue(value);
+  return copy === undefined ? undefined : redactSecrets(schema, copy, [], {});
 }

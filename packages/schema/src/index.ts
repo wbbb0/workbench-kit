@@ -1,6 +1,7 @@
 export type {
   ActivationPolicy,
   ActivationSchema,
+  ByteSizeScale,
   DurationTimescale,
   ObjectFieldMeta,
   ObjectVariantMeta,
@@ -20,11 +21,18 @@ export type {
   SettingsTransition,
 } from "./types.js";
 export {
+  BYTE_SIZE_SCALES,
+  BYTE_SIZE_UNITS,
   DURATION_SCALES,
   DURATION_UNITS,
+  formatByteSizeValue,
   formatDurationValue,
+  resolveNumberScale,
+  type ByteSizeUnit,
   type DurationUnit,
-} from "./duration.js";
+  type NumberScaleSpec,
+  type ScaledUnit,
+} from "./units.js";
 export {
   applyVariantChange,
   cloneJsonValue,
@@ -42,6 +50,7 @@ export {
   type ResolvedVariantMeta,
 } from "./traversal.js";
 export {
+  cloneValueWithoutSecrets,
   collectSecretPaths,
   preserveSecrets,
   redactSecrets,
