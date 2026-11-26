@@ -17,9 +17,26 @@ export type {
   SettingsRename,
   SettingsSecretAction,
   SettingsSnapshotBase,
+  SettingsSnapshotUpdate,
   SettingsStructure,
   SettingsTransition,
 } from "./types.js";
+export {
+  computeValueDifferences,
+  deepJsonEqual,
+} from "./differences.js";
+export {
+  assignPathValue,
+  cloneJson,
+  isWithinPath,
+  mapSettingPath,
+  patchPathImmutable,
+  relocateArraySnapshot,
+  relocateEdit,
+  relocateSnapshot,
+  targetExistsInSnapshot,
+  untrackedStructure,
+} from "./draftPaths.js";
 export {
   BYTE_SIZE_SCALES,
   BYTE_SIZE_UNITS,

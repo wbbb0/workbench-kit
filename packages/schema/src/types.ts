@@ -188,3 +188,9 @@ export interface SettingsSnapshotBase<TSchema extends SchemaMeta = SchemaMeta> {
   lastCommit?: { id: string; status: "applied" | "unknown" };
   schema: TSchema;
 }
+
+/** 增量写命令返回的快照；静态 schema 未变化时可省略。 */
+export type SettingsSnapshotUpdate<TSchema extends SchemaMeta = SchemaMeta> =
+  Omit<SettingsSnapshotBase<TSchema>, "schema"> & {
+    schema?: TSchema;
+  };
