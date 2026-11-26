@@ -120,12 +120,6 @@ onBeforeUnmount(() => {
         page.key !== current?.key && transition && $event.stopPropagation()
       "
     >
-      <header
-        v-if="capacity > 1 && layers.length > 1 && !transition"
-        class="panel-header flex h-9 shrink-0 items-center border-b px-3 text-sm font-medium"
-      >
-        <span class="min-w-0 truncate">{{ page.title }}</span>
-      </header>
       <div
         class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
         :inert="!!transition && page.key !== current?.key"
