@@ -1,12 +1,17 @@
 <script setup lang="ts">
 import {
+  Comment,
+  Fragment,
+  Text,
   computed,
   ref,
   nextTick,
   watch,
   useId,
+  useSlots,
   onActivated,
   onMounted,
+  type VNode,
 } from "vue";
 import {
   applyVariantChange,
@@ -55,6 +60,7 @@ import {
   searchSettings,
   resolveSettingsPage,
   isSettingPage,
+  type SettingsPageRow,
   type SettingsStructureEdit,
 } from "../settingsPages";
 
@@ -105,6 +111,62 @@ const emit = defineEmits<{
   secret: [path: string[], action: "set" | "clear", value?: string];
   rename: [path: string[], name: string];
 }>();
+
+defineSlots<{
+  after?: () => unknown;
+  "row-actions"?: (props: {
+    row: SettingsPageRow;
+    path: string[];
+    disabled: boolean;
+  }) => unknown;
+}>();
+
+const slots = useSlots();
+
+function hasRenderableVNodes(nodes: VNode[] | undefined): boolean {
+  if (!nodes?.length) return false;
+  for (const node of nodes) {
+    if (node.type === Comment) continue;
+    if (node.type === Text) {
+      if (typeof node.children === "string" && node.children.trim()) return true;
+      continue;
+    }
+    if (node.type === Fragment) {
+      if (
+        Array.isArray(node.children) &&
+        hasRenderableVNodes(node.children as VNode[])
+      ) {
+        return true;
+      }
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
+function hasCustomRowActions(row: PageRow): boolean {
+  const render = slots["row-actions"];
+  if (!render) return false;
+  return hasRenderableVNodes(
+    render({
+      row,
+      path: row.path,
+      disabled: Boolean(props.disabled || props.structurePending),
+    }),
+  );
+}
+
+function hasDefaultRowActions(row: PageRow): boolean {
+  return (
+    current.value?.kind === "array" ||
+    (row.entry && !current.value?.recordOverrides)
+  );
+}
+
+function hasAnyRowActions(row: PageRow): boolean {
+  return hasDefaultRowActions(row) || hasCustomRowActions(row);
+}
 
 const ui = props.pageState ?? createSettingsPageState();
 const query = computed({
@@ -832,7 +894,8 @@ async function changeObjectVariant(event: Event) {
             />
             <button
               type="button"
-              class="flex min-w-0 flex-1 items-center justify-between gap-2 bg-transparent px-4 py-3 text-left text-sm enabled:cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+              class="flex min-w-0 flex-1 items-center justify-between gap-2 bg-transparent py-3 text-left text-sm enabled:cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+              :class="hasAnyRowActions(row) ? 'pl-4 pr-2' : 'px-4'"
               data-setting-entry
               :disabled="row.toggle && !row.toggle.active"
               :aria-current="
@@ -851,15 +914,18 @@ async function changeObjectVariant(event: Event) {
                   >{{ row.preview }}</small
                 >
               </span>
-              <ChevronRight :size="16" />
+              <ChevronRight :size="16" class="shrink-0" />
             </button>
             <div
-              v-if="
-                current?.kind === 'array' ||
-                (row.entry && !current?.recordOverrides)
-              "
+              v-if="hasAnyRowActions(row)"
               class="mr-3 flex shrink-0 items-center gap-1"
             >
+              <slot
+                name="row-actions"
+                :row="row"
+                :path="row.path"
+                :disabled="Boolean(disabled || structurePending)"
+              />
               <template v-if="current?.kind === 'array'">
                 <WorkbenchIconButton
                   :icon="ArrowUp"
@@ -898,7 +964,7 @@ async function changeObjectVariant(event: Event) {
                 @click="startDuplicateRecord(row)"
               />
               <WorkbenchIconButton
-                v-if="row.entry"
+                v-if="hasDefaultRowActions(row) && row.entry"
                 :icon="Trash2"
                 :title="'删除 ' + row.title"
                 size="sm"

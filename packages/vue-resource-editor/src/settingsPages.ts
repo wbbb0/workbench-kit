@@ -12,6 +12,15 @@ import type { SchemaMeta } from "./types.js";
 
 export const settingKey = (path: string[]) => JSON.stringify(path);
 
+export interface SettingsPageRow {
+  key: string;
+  schema: SchemaMeta;
+  path: string[];
+  title: string;
+  preview?: string;
+  entry: boolean;
+}
+
 export function compareRecordKeys(a: string, b: string): number {
   return a.localeCompare(b);
 }

@@ -563,3 +563,35 @@ it("数组支持复制与手柄拖拽调整顺序（独立模式与托管结构�
     controlled.unmount();
   }
 });
+
+it("row-actions 插槽仅在有真实渲染内容时挂载操作区，不影响其他复杂行对齐", async () => {
+  const { h } = await import("vue");
+  const clicked = vi.fn();
+  const w = mount(SchemaSettingsPage, {
+    props: {
+      schema,
+      values: { service: { port: 3031 }, catalog: { a: { name: "alpha" } } },
+      overrides: {},
+      path: [],
+    },
+    slots: {
+      "row-actions": ({ row, path }: { row: { title: string }; path: string[] }) =>
+        path[0] === "catalog"
+          ? h("button", { type: "button", "data-custom-action": row.title, onClick: () => clicked(path) }, "动作")
+          : null,
+    },
+  });
+  try {
+    const serviceRow = w.get(`[data-setting-path='${JSON.stringify(["service"])}']`);
+    expect(serviceRow.find("[data-custom-action]").exists()).toBe(false);
+    expect(serviceRow.get("[data-setting-entry]").classes()).toContain("px-4");
+
+    const catalogRow = w.get(`[data-setting-path='${JSON.stringify(["catalog"])}']`);
+    expect(catalogRow.find('[data-custom-action="目录"]').exists()).toBe(true);
+    expect(catalogRow.get("[data-setting-entry]").classes()).toContain("pl-4");
+    await catalogRow.get('[data-custom-action="目录"]').trigger("click");
+    expect(clicked).toHaveBeenCalledWith(["catalog"]);
+  } finally {
+    w.unmount();
+  }
+});
