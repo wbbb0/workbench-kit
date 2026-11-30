@@ -1,9 +1,11 @@
 export type RangeDownloadInfo = { size: number; etag: string; acceptRanges: boolean };
 export type RangeDownloadProgress = { receivedBytes: number; totalBytes: number };
+export type RangeDownloadCacheInfo = RangeDownloadInfo & { chunkSize: number };
+export type RangeDownloadCacheEntry = { chunkSize: number; chunks: ReadonlyMap<number, Blob> };
 export type RangeDownloadCache = {
-  load(info: RangeDownloadInfo, signal: AbortSignal): Promise<ReadonlyMap<number, Blob>>;
-  store(info: RangeDownloadInfo, index: number, data: Blob, signal: AbortSignal): Promise<void>;
-  clear(info: RangeDownloadInfo): Promise<void>;
+  load(info: RangeDownloadCacheInfo, signal: AbortSignal): Promise<RangeDownloadCacheEntry | ReadonlyMap<number, Blob>>;
+  store(info: RangeDownloadCacheInfo, index: number, data: Blob, signal: AbortSignal): Promise<void>;
+  clear(info: RangeDownloadCacheInfo): Promise<void>;
 };
 export type RangeDownloadAdapter = {
   fetchInfo(signal: AbortSignal): Promise<RangeDownloadInfo>;
@@ -72,10 +74,11 @@ export async function downloadWithRanges(adapter: RangeDownloadAdapter, options:
   const cancel = () => controller.abort(options.signal?.reason);
   options.signal?.addEventListener("abort", cancel, { once: true });
   if (options.signal?.aborted) cancel();
-  let info: RangeDownloadInfo | undefined;
+  let info: RangeDownloadCacheInfo | undefined;
   try {
     check(signal);
-    info = await adapter.fetchInfo(signal);
+    const { size, etag, acceptRanges } = await adapter.fetchInfo(signal);
+    info = { size, etag, acceptRanges, chunkSize };
     check(signal);
     if (!Number.isSafeInteger(info.size) || info.size < 0) throw new RangeDownloadError("INVALID_METADATA", "The file size is unavailable or invalid.");
     if (!info.acceptRanges || !info.etag || info.etag.startsWith("W/") || info.size <= chunkSize) {
@@ -88,7 +91,11 @@ export async function downloadWithRanges(adapter: RangeDownloadAdapter, options:
     check(signal);
     const chunks: Blob[] = new Array(total);
     let receivedBytes = 0;
-    for (const [index, data] of cached ?? []) {
+    // Index 0 always starts at byte zero, including legacy caches without layout metadata.
+    const entries = cached && "chunks" in cached
+      ? cached.chunkSize === chunkSize ? cached.chunks : undefined
+      : cached?.has(0) ? [[0, cached.get(0)!] as const] : undefined;
+    for (const [index, data] of entries ?? []) {
       if (Number.isInteger(index) && index >= 0 && index < total && data.size === Math.min(chunkSize, info.size - index * chunkSize)) {
         chunks[index] = data; receivedBytes += data.size;
       }

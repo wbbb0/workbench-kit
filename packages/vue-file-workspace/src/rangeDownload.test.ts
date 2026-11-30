@@ -21,7 +21,7 @@ describe("range download", () => {
     const save = vi.fn(async (_data: Blob, _signal: AbortSignal) => {});
     const client = adapter({
       save,
-      cache: { load: async () => new Map([[1, new Blob(["efgh"])], [2, new Blob(["corrupt"])], [99, new Blob(["invalid"])]]), store, clear },
+      cache: { load: async () => ({ chunkSize: 4, chunks: new Map([[1, new Blob(["efgh"])], [2, new Blob(["corrupt"])], [99, new Blob(["invalid"])]]) }), store, clear },
       fetchRange: vi.fn(async ({ start, end }) => {
         active++; maxActive = Math.max(maxActive, active);
         await new Promise(resolve => setTimeout(resolve, start === 0 ? 10 : 0));
@@ -35,6 +35,19 @@ describe("range download", () => {
     expect(store).toHaveBeenCalledTimes(2); expect(clear).toHaveBeenCalledOnce();
     expect(progress.mock.calls[0]![0]).toEqual({ receivedBytes: 4, totalBytes: 12 });
     expect(progress.mock.calls.at(-1)![0]).toEqual({ receivedBytes: 12, totalBytes: 12 });
+  });
+  it.each([true, false])("rehydrates a different chunk layout without substituting same-sized bytes (legacy=%s)", async legacy => {
+    const chunks = new Map([[1, new Blob(["efgh"])]]);
+    const load = vi.fn(async () => legacy ? chunks : { chunkSize: 4, chunks });
+    const store = vi.fn(async () => {}), clear = vi.fn(async () => {});
+    const save = vi.fn(async (_blob: Blob, _signal: AbortSignal) => {});
+    const client = adapter({ cache: { load, store, clear }, save });
+    await downloadWithRanges(client, { chunkSize: 8 });
+    expect(await save.mock.calls[0]![0].text()).toBe(text);
+    const identity = { ...info, chunkSize: 8 };
+    expect(load).toHaveBeenCalledWith(identity, expect.any(AbortSignal));
+    expect(store).toHaveBeenCalledWith(identity, 1, expect.any(Blob), expect.any(AbortSignal));
+    expect(clear).toHaveBeenCalledWith(identity);
   });
   it("uses the same entry's fallback for small files or unsupported ranges and weak validators", async () => {
     for (const metadata of [{ ...info, size: 4 }, { ...info, acceptRanges: false }, { ...info, etag: "" }, { ...info, etag: 'W/"v1"' }]) {

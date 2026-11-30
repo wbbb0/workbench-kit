@@ -119,8 +119,10 @@ signal，并在传输和相关异步工作结束后才返回。调度器没有�
 `fetchRange`, `save`, and `fallback`, plus optional cache `load`/`store`/`clear`.
 The host retains its URLs, authentication, storage keys, and saving policy.
 Options include `signal`, `onProgress`, `chunkSize` (default 4 MiB), and
-`concurrency` (default 4). Cache indices correspond to that chunk size, so include
-the size and remote validator in the host's cache identity.
+`concurrency` (default 4). Cache methods receive the file metadata and effective `chunkSize`. Key
+entries by file identity, ETag, size and chunk size. Return `{ chunkSize, chunks }`
+with the stored layout on load. Legacy bare maps can reuse a valid first segment;
+subsequent segments need a stored layout to establish their byte offsets.
 
 Every segment must match the requested Content-Range, total size, ETag, and byte
 length. Unsupported ranges, weak/missing validators, and small files use the
