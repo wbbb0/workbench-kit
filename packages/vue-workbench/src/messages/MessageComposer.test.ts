@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { mount } from "@vue/test-utils";
 import MessageComposer from "./MessageComposer.vue";
 import MessageContent from "./MessageContent.vue";
@@ -34,7 +34,7 @@ describe("通用消息组件", () => {
     expect(host.emitted("update:modelValue")?.at(-1)).toEqual(["替换后的消息"]);
     host.unmount();
   });
-  it("Markdown正文、表格和高亮代码安全呈现且不执行原始HTML", () => {
+  it("Markdown正文、表格和高亮代码安全呈现且不执行原始HTML", async () => {
     const host = mount(MessageContent, {
       props: {
         parts: [
@@ -45,16 +45,17 @@ describe("通用消息组件", () => {
         ],
       },
     });
+    await vi.waitFor(() => expect(host.find("table").exists()).toBe(true));
     expect(host.find("script").exists()).toBe(false);
     expect(host.find("table").exists()).toBe(true);
     expect(host.find("pre code").exists()).toBe(true);
     expect(host.html()).toContain("hljs-keyword");
     host.unmount();
   });
-  it("结构化代码中的围栏和标签保持原文", () => {
+  it("结构化代码中的围栏和标签保持原文", async () => {
     const text = ["before", "```", "<i>after</i>"].join("\n");
     const host = mount(MessageContent, { props: { parts: [{ type: "code", text, language: "md" }] } });
-    expect(host.findAll("pre")).toHaveLength(1);
+    await vi.waitFor(() => expect(host.findAll("pre")).toHaveLength(1));
     expect(host.get("pre").element.textContent).toBe(text);
     expect(host.find("i").exists()).toBe(false);
     host.unmount();
@@ -72,6 +73,7 @@ describe("通用消息组件", () => {
       },
     });
     try {
+      await vi.waitFor(() => expect(host.find("[data-copy-code]").exists()).toBe(true));
       await host.get("[data-copy-code]").trigger("click");
       expect(window.getSelection()?.toString()).toContain("const lan = true;");
     } finally {

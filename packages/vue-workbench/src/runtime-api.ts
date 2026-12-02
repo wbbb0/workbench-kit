@@ -22,6 +22,7 @@ export * from "./windows/useWorkbenchWindows.js";
 export * from "./windows/windowManager.js";
 export * from "./windows/windowSizing.js";
 
+export { useChildDialog, useScopedFloatingWindows } from "./windows/useScopedFloatingWindows.js";
 export { useScopedDialog } from "./windows/useScopedDialog.js";
 
 export { useWorkbenchAreaPresentation, useWorkbenchLeavingPath } from "./runtime/workbenchAreaContext.js";

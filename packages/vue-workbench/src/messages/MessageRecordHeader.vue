@@ -2,8 +2,10 @@
 import type { Component } from "vue";
 import { ChevronRight, ExternalLink, Info } from "lucide-vue-next";
 import WorkbenchIconButton from "../primitives/WorkbenchIconButton.vue";
+import type { MessageLabels } from "./labels";
 defineProps<{
   label: string;
+  labels: MessageLabels;
   expanded: boolean;
   detailTrigger?: "row" | "button";
   showDetail?: boolean;
@@ -23,7 +25,7 @@ const emit = defineEmits<{ toggle: []; detail: [] }>();
       type="button"
       class="flex min-w-0 flex-1 items-center gap-2 text-left"
       :title="label"
-      :aria-label="(expanded ? '收起：' : '展开：') + label"
+      :aria-label="expanded ? labels.collapse(label) : labels.expand(label)"
       :aria-expanded="expanded"
       @click="emit('toggle')"
     >
@@ -51,15 +53,15 @@ const emit = defineEmits<{ toggle: []; detail: [] }>();
       variant="secondary"
       size="sm"
       class="shrink-0"
-      :title="detailLabel ?? '查看详情：' + label"
+      :title="detailLabel ?? labels.headingDetail(label)"
       @click="emit('detail')"
     />
     <button
-      v-else-if="detailTrigger !== 'button'"
+      v-else-if="detailTrigger !== 'button' && showDetail !== false"
       type="button"
       class="flex size-6 shrink-0 items-center justify-center"
-      :aria-label="detailLabel ?? '查看详情：' + label"
-      title="查看完整详情"
+      :aria-label="detailLabel ?? labels.headingDetail(label)"
+      :title="detailLabel ?? labels.fullDetail"
       @click="emit('detail')"
     >
       <ExternalLink :size="13" aria-hidden="true" />

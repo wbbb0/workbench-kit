@@ -368,9 +368,15 @@ const statusbarItems: WorkbenchStatusbarItem[] = [
 缓存位于实际区域 renderer，key 仅由 `view.id` 与 `areaId` 组成。未配置时保持原有卸载行为；移动端隐藏详情区域会 deactivated。
 这只保留组件实例；重要的编辑缓冲、阅读锚点应由宿主状态持有，以便缓存淘汰、响应式布局重挂后恢复。
 
-聚合入口 `@workbench-kit/vue` 导出 `MessageWindow`、`MessageTimeline`、`MessageContent`、`MessageComposer` 和 `useMessageViewport`。
+聚合入口 `@workbench-kit/vue` 导出 `MessageWindow`、`MessageTimeline`、`MessageContent`、`StreamingMarkdown`、`MessageComposer` 和 `useMessageViewport`。
 它们只接受通用 `MessageItem` / `MessagePart`、受控草稿文本与阅读锚点，并发出 submit / selection / older / newer / anchor / detail / reference 事件；不请求业务 API、不解析业务 ID、不管理消息队列。
 `MessageTimeline` 使用正向可变高度虚拟清单；宿主提供连续有界消息区间、分页游标对应的布尔标记及可选 `unseen` 数量。
+
+`MessageContent` 首次呈现文本或代码时加载 Markdown 和高亮器。图片、引用、普通页面和纯文本插槽均可独立使用。`StreamingMarkdown` 接受 `text`、`compact`、`labels`，共用同一按需模块，按 96 ms 节流更新稳定块；正在输入的未闭合代码块先显示原文。浏览器等待加载和服务端输出期间都保留可读原文，挂载后渲染当前内容。
+
+时间线按稳定且唯一的行 ID 统计未读。任意窗口替换使用线性差异计算，首尾 ID 相同的正文更新只检查边界和当前阅读行。对同一有序流，可传入稳定的 `appendSequence` 标识，表示这段序列只更新正文或在尾部追加，批量追加也只检查边界。加载更早记录、更换窗口或重排时必须先更换标识，确保一次 Vue 批量更新仍能判断前后两份窗口。未提供标识的旧调用继续支持任意替换。
+
+自绘列表可将只含 `id` 的行传给 `useMessageViewport`。可选第五个参数提供视口引用、列表容器 getter 和分页回调。`scroll` 处理用户滚动，`latest` 返回最新；新的行事实通过 `changed({ added, prepended }, anchor)` 传入，前插和真实新增可在同一批次发生。
 `active` 默认 true；隐藏时不滚动、不观察尺寸。Markdown 默认禁用原始 HTML，代码可复制，长代码可展开，图片不可用时保留说明。
 样式仍通过原有 `@workbench-kit/vue/style.css` 单入口提供。
 
@@ -385,6 +391,10 @@ MessageComposer 新增 layout="inline"、attachmentButton 和 attachment(MouseEv
 runtime dialog 可设 showFooterCloseButton=false，隐藏底部关闭按钮并保留业务 actions；footer="auto" 且没有动作时不显示空 footer。默认仍保留底部关闭，供没有顶部入口的消费者使用。
 
 MessageComposer 可选 flush 模式去掉 form 外侧 padding 和内部容器边框，保留最大宽度与水平居中；默认外观不变。
+
+`MessageComposer.submitDisabled` 关闭按钮、Enter 和表单提交，同时保留草稿编辑。`busy` 适用于正在提交的状态。`maxlength` 传给原生 textarea，采用浏览器的 UTF-16 长度单位。`inline` 和 `stacked` 都支持 `submitLabel` 和 `primaryAction` 插槽；插槽参数 `canSubmit` 给出当前发送资格。宿主可以在生成期间传入 `submitDisabled`，通过 `primaryAction` 放置 `type="button"` 的停止按钮并自行处理点击。
+
+消息组件可通过 `labels` 覆盖部分 `MessageLabels`，例如 `{ submit: "Send", submitting: "Sending", latest: count => count ? "Latest (" + count + ")" : "Latest" }`。默认文案为中文，专用的 `inputLabel`、`submitLabel`、`placeholder` 和记录的 `detailLabel` 优先。时间线把 `labels` 传给默认正文渲染器。两种 `detailTrigger` 都遵守 `item.detail: false`。身份、折叠、引用和记录操作仍可独立使用。
 
 
 MessageTimeline 的 heading/activity 记录共用折叠头部，分别默认展开/收起；expandedRecords 可注入按记录 ID 的 Map，跨虚拟化及页面挂载保存用户选择。折叠切换退出贴底，由虚拟列表负责行高与阅读位置校正；上层不逐行观察、不在行高变化时恢复旧锚点，只观察视口和总内容尺寸以跟随最新。显式锚点恢复仅用于初始化、切页、跳转和历史窗口变化。离开底部后退出跟随，实际回到底部才恢复。完整详情使用独立按钮。MessageItem.metrics 接受已格式化 label/value/title 清单，位于展开区底部；kit 不计算供应商用量或业务聚合。

@@ -27,6 +27,47 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
+it.each(["row", "button"] as const)("detail:false 在 %s 模式保留身份、正文、折叠和自定义操作", async (detailTrigger) => {
+  const icon = markRaw(defineComponent({ render: () => h("svg") }));
+  const base = { version: 1, kind: "消息", detail: false, parts: [] };
+  const host = mount(MessageTimeline, {
+    props: {
+      detailTrigger, loading: true, unseen: 3,
+      labels: {
+        expand: heading => `Open ${heading}`, collapse: heading => `Close ${heading}`,
+        latest: count => `Latest (${count})`, loading: "Loading", metrics: "Metrics",
+      },
+      items: [
+        { ...base, id: "name", author: "姓名", metrics: [{ label: "A", value: "1" }] },
+        { ...base, id: "avatar", author: "身份", identity: { icon } },
+        { ...base, id: "fold", activity: { label: "记录" }, actions: [{ id: "retry", label: "Retry" }] },
+      ],
+    },
+    slots: { content: () => h("p", "Text") },
+  });
+  try {
+    const [name, avatar, fold] = host.findAll("article");
+    expect(name!.text()).toContain("姓名");
+    expect(avatar!.find("svg").exists()).toBe(true);
+    expect(name!.find("button").exists()).toBe(false);
+    expect(avatar!.find("button").exists()).toBe(false);
+    expect(name!.get("footer").attributes("aria-label")).toBe("Metrics");
+    for (const article of [name!, avatar!]) {
+      await article.get("p").trigger("click");
+      await article.trigger("click");
+    }
+    await avatar!.get("svg").trigger("click");
+    expect(fold!.findAll("button")).toHaveLength(1);
+    await fold!.get('[aria-label="Open 记录"]').trigger("click");
+    expect(fold!.get('[aria-label="Close 记录"]').attributes("aria-expanded")).toBe("true");
+    await fold!.get("p").trigger("click");
+    await fold!.get('[aria-label="Retry"]').trigger("click");
+    expect(host.emitted("action")).toEqual([["fold", "retry"]]);
+    expect(host.emitted("detail")).toBeUndefined();
+    expect(host.text()).toContain("Latest (3)");
+    expect(host.text()).toContain("Loading");
+  } finally { host.unmount(); }
+});
 describe("正文详情入口", () => {
   it("点击和键盘打开，链接、代码复制和选择文本保持独立", async () => {
     const host = mount(MessageTimeline, {
@@ -48,6 +89,7 @@ describe("正文详情入口", () => {
         ],
       },
     });
+    await vi.waitFor(() => expect(host.find("a").exists()).toBe(true));
     await host.get("a").trigger("click");
     await host.get("[data-copy-code]").trigger("click");
     expect(host.emitted("detail")).toBeUndefined();
@@ -216,6 +258,7 @@ it("标题按钮模式只从信息按钮打开详情，折叠标题与正文保�
     ],
   } });
   const [message, call, preview] = host.findAll("article");
+  await vi.waitFor(() => expect(message!.find(".wb-message-content p").exists()).toBe(true));
   await message!.get("header span").trigger("click");
   await message!.get(".wb-message-content p").trigger("click");
   await call!.get("[aria-expanded]").trigger("click");

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {
+  computed,
   onActivated,
-  onBeforeUnmount,
   onDeactivated,
   onMounted,
   ref,
@@ -9,16 +9,20 @@ import {
   watch,
 } from "vue";
 import { Virtualizer, type VirtualizerHandle } from "virtua/vue";
+import { timelineChange } from "./timelineChange";
 import { useMessageViewport } from "./useMessageViewport";
 import WorkbenchButton from "../primitives/WorkbenchButton.vue";
 import { Info } from "lucide-vue-next";
 import WorkbenchIconButton from "../primitives/WorkbenchIconButton.vue";
 import MessageRecordHeader from "./MessageRecordHeader.vue";
 import MessageContent from "./MessageContent.vue";
+import { resolveMessageLabels, type MessageLabels } from "./labels";
 import type { MessageItem, ReadingAnchor } from "./types";
 const props = withDefaults(
   defineProps<{
     items: MessageItem[];
+    /** 同一序列仅允许更新正文与有序尾部追加；前插、重排、替换历史前须更换序列标识。 */
+    appendSequence?: string | number;
     anchor?: ReadingAnchor;
     older?: boolean;
     newer?: boolean;
@@ -26,12 +30,14 @@ const props = withDefaults(
     loading?: boolean;
     active?: boolean;
     compact?: boolean;
+    labels?: Partial<MessageLabels>;
     /** button 模式仅由标题的详情按钮打开记录。 */
     detailTrigger?: "row" | "button";
     expandedRecords?: Map<string, boolean>;
   }>(),
   { active: true },
 );
+const copy = computed(() => resolveMessageLabels(props.labels));
 const emit = defineEmits<{
   older: [];
   newer: [];
@@ -43,16 +49,20 @@ const emit = defineEmits<{
 }>();
 const list = ref<VirtualizerHandle & { $el: HTMLElement }>();
 const viewport = ref<HTMLElement>();
-const unread = ref(0);
-let enabled = true;
-let observer: ResizeObserver | undefined;
-let frame: number | undefined;
-const { following, previousAnchor, restoring, capture, restore } =
+const enabled = ref(true);
+const { following, previousAnchor, unread, capture, restore, scroll, latest, changed } =
   useMessageViewport(
     list,
     () => props.items,
-    () => enabled && props.active !== false,
+    () => enabled.value && props.active !== false,
     (anchor) => emit("anchor", anchor),
+    {
+      viewport,
+      content: () => list.value?.$el,
+      older: () => { if (props.older && !props.loading) emit("older"); },
+      newer: () => { if (props.newer && !props.loading) emit("newer"); },
+      latest: () => emit("latest"),
+    },
   );
 const expandedRecords = reactive(new Map<string, boolean>());
 const expansion = () => props.expandedRecords ?? expandedRecords;
@@ -80,51 +90,12 @@ function openItem(event: MouseEvent, item: MessageItem) {
   if (window.getSelection()?.toString()) return;
   emit("detail", item.id);
 }
-function scroll() {
-  if (!enabled || props.active === false || restoring.value) return;
-  if (frame !== undefined) {
-    cancelAnimationFrame(frame);
-    frame = undefined;
-  }
-  capture();
-  const v = list.value;
-  if (v && v.scrollOffset < 180 && props.older && !props.loading) emit("older");
-  if (
-    v &&
-    v.scrollSize - v.viewportSize - v.scrollOffset < 180 &&
-    props.newer &&
-    !props.loading
-  )
-    emit("newer");
-  if (following.value) unread.value = 0;
-}
-function latest() {
-  unread.value = 0;
-  following.value = true;
-  emit("latest");
-  void restore();
-}
 watch(
-  () => props.items,
-  (rows, old) => {
-    if (!enabled || props.active === false) return;
-    const oldLast = old?.at(-1);
-    const lastIndex = oldLast
-      ? rows.findIndex((row) => row.id === oldLast.id)
-      : -1;
-    const added =
-      lastIndex >= 0
-        ? rows
-            .slice(lastIndex + 1)
-            .filter((row) => !old?.some((previous) => previous.id === row.id))
-        : [];
-    const prepended =
-      !!old?.length &&
-      rows.some((row) => row.id === old[0]?.id) &&
-      rows[0]?.id !== old[0]?.id;
-    if (following.value || prepended)
-      void restore(previousAnchor.value ?? props.anchor);
-    else unread.value += added.length;
+  [() => props.items, () => props.appendSequence],
+  ([rows, sequence], [old, oldSequence]) => {
+    if (!enabled.value || props.active === false || rows === old) return;
+    if (following.value) void restore();
+    else changed(timelineChange(old, rows, sequence !== undefined && sequence === oldSequence), props.anchor);
   },
   { flush: "pre" },
 );
@@ -135,39 +106,14 @@ watch(
       void restore(props.anchor);
   },
 );
-function observeViewport() {
-  if (!enabled || !observer) return;
-  if (viewport.value) observer.observe(viewport.value);
-  if (list.value) observer.observe(list.value.$el);
-}
-function followResize() {
-  // 仅跟随视口/总内容的尺寸；不观察行、不在自由阅读时恢复锚点。
-  if (!enabled || props.active === false || !following.value) return;
-  if (frame !== undefined) cancelAnimationFrame(frame);
-  frame = requestAnimationFrame(() => {
-    frame = undefined;
-    if (following.value) void restore();
-  });
-}
-onMounted(() => {
-  observer = new ResizeObserver(followResize);
-  observeViewport();
-  void restore(props.anchor);
-});
+onMounted(() => { void restore(props.anchor); });
 onActivated(() => {
-  enabled = true;
-  observeViewport();
+  enabled.value = true;
   void restore(props.anchor ?? previousAnchor.value);
 });
 onDeactivated(() => {
   capture();
-  enabled = false;
-  observer?.disconnect();
-  if (frame !== undefined) cancelAnimationFrame(frame);
-});
-onBeforeUnmount(() => {
-  observer?.disconnect();
-  if (frame !== undefined) cancelAnimationFrame(frame);
+  enabled.value = false;
 });
 
 defineExpose({ capture, restore });
@@ -184,7 +130,7 @@ defineExpose({ capture, restore });
           ><article
             :key="item.id"
             :data-row-id="item.id"
-            v-on="detailTrigger === 'button' ? {} : { click: (event: MouseEvent) => openItem(event, item) }"
+            v-on="detailTrigger === 'button' || item.detail === false ? {} : { click: (event: MouseEvent) => openItem(event, item) }"
             class="mx-auto w-full max-w-4xl border-b border-border-default"
             :class="[
               foldable(item) ? 'p-0' : compact ? 'px-3 py-3' : 'px-5 py-5',
@@ -192,8 +138,11 @@ defineExpose({ capture, restore });
               detailTrigger !== 'button' && item.identity && !foldable(item) ? 'flex items-start gap-3' : '',
             ]"
           >
-            <button
+            <component
               v-if="detailTrigger !== 'button' && item.identity && !foldable(item)"
+              :is="item.detail === false ? 'span' : 'button'"
+              :type="item.detail === false ? undefined : 'button'"
+              :role="item.detail === false ? 'img' : undefined"
               class="flex size-6 shrink-0 items-center justify-center rounded"
               :class="
                 item.identity.tone === 'accent'
@@ -201,21 +150,22 @@ defineExpose({ capture, restore });
                   : 'bg-surface-muted text-text-muted'
               "
               :title="item.author || item.kind"
-              :aria-label="item.detailLabel ?? (item.author || item.kind) + '：查看详情'"
-              @click="emit('detail', item.id)"
+              :aria-label="item.detail === false ? item.author || item.kind : item.detailLabel ?? copy.authorDetail(item.author || item.kind)"
+              v-on="item.detail === false ? {} : { click: () => emit('detail', item.id) }"
             >
               <component
                 :is="item.identity.icon"
                 :size="15"
                 aria-hidden="true"
               />
-            </button>
+            </component>
             <MessageRecordHeader
               v-if="foldable(item)"
               :label="item.heading || item.activity!.label"
               :detail-label="item.detailLabel"
               :detail-trigger="detailTrigger"
-              :show-detail="detailTrigger !== 'button' || item.detail !== false"
+              :show-detail="item.detail !== false"
+              :labels="copy"
               :icon="item.identity?.icon"
               :state="item.state?.label"
               :danger="item.tone === 'danger'"
@@ -244,15 +194,16 @@ defineExpose({ capture, restore });
                   {{ new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }}
                 </time>
                 <WorkbenchIconButton v-if="item.detail !== false" :icon="Info" variant="secondary" size="sm"
-                  class="ml-auto shrink-0" :title="item.detailLabel ?? '查看记录详情'" @click="emit('detail', item.id)" />
+                  class="ml-auto shrink-0" :title="item.detailLabel ?? copy.recordDetail" @click="emit('detail', item.id)" />
               </header>
               <header
                 v-else-if="!item.identity && !foldable(item)"
                 class="mb-2 flex items-center gap-2 text-xs text-text-muted"
               >
-                <button
+                <span v-if="item.detail === false" class="font-medium text-text-primary">{{ item.author || item.kind }}</span>
+                <button v-else type="button"
                   class="font-medium text-text-primary"
-                  :aria-label="item.detailLabel ?? '查看记录详情'"
+                  :aria-label="item.detailLabel ?? copy.recordDetail"
                   @click="emit('detail', item.id)"
                 >
                   {{ item.author || item.kind }}
@@ -261,6 +212,7 @@ defineExpose({ capture, restore });
               <slot name="content" :item="item" :compact="compact">
                 <MessageContent
                   :compact="compact"
+                  :labels="labels"
                   :parts="item.parts"
                   @reference="emit('reference', $event)"
                   :class="{
@@ -278,7 +230,7 @@ defineExpose({ capture, restore });
               <footer
                 v-if="item.metrics?.length"
                 class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[10px] leading-4 text-text-muted"
-                aria-label="性能统计"
+                :aria-label="copy.metrics"
               >
                 <span
                   v-for="metric in item.metrics"
@@ -308,13 +260,11 @@ defineExpose({ capture, restore });
       class="absolute bottom-4 right-5 border border-border-default bg-surface-panel px-4 py-2 text-xs"
       @click="latest"
     >
-      {{
-        unread || unseen ? `${unread + (unseen ?? 0)} 条新消息 · ` : ""
-      }}回到最新 ↓</button
+      {{ copy.latest(unread + (unseen ?? 0)) }}</button
     ><span
       v-if="loading"
       class="absolute left-1/2 top-2 bg-surface-panel px-3 py-1 text-xs text-text-muted"
-      >正在加载</span
+      >{{ copy.loading }}</span
     >
   </div>
 </template>

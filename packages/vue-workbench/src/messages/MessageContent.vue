@@ -1,58 +1,27 @@
 <script setup lang="ts">
 import { computed, reactive } from "vue";
-import { File, Folder } from "lucide-vue-next";
-import MarkdownIt from "markdown-it";
-import Token from "markdown-it/lib/token.mjs";
-import hljs from "highlight.js/lib/common";
 import type { MessagePart } from "./types";
-const props = defineProps<{ parts: MessagePart[]; compact?: boolean }>();
+import { File, Folder } from "lucide-vue-next";
+import { useMarkdownRenderer } from "./useMarkdownRenderer";
+import { resolveMessageLabels, type MessageLabels } from "./labels";
+const props = defineProps<{
+  parts: MessagePart[];
+  compact?: boolean;
+  labels?: Partial<MessageLabels>;
+}>();
+const labels = computed(() => resolveMessageLabels(props.labels));
 const emit = defineEmits<{ reference: [id: string] }>();
 const failedImages = reactive(new Set<string>());
-const md: MarkdownIt = new MarkdownIt({
-  html: false,
-  linkify: true,
-  breaks: true,
-  highlight(code: string, language: string): string {
-    return hljs.getLanguage(language)
-      ? hljs.highlight(code, { language }).value
-      : md.utils.escapeHtml(code);
-  },
-});
-const fence = md.renderer.rules.fence!;
-md.renderer.rules.fence = (tokens, index, options, env, renderer) => {
-  const token = tokens[index]!;
-  const body = fence(tokens, index, options, env, renderer);
-  const long =
-    token.content.split("\n").length > 50 || token.content.length > 4000;
-  const header =
-    '<div class="flex items-center justify-between px-3 py-1 text-xs"><span>' +
-    md.utils.escapeHtml(token.info || "代码") +
-    '</span><button type="button" data-copy-code>复制代码</button></div>';
-  const content = '<div class="wb-code">' + header + body + "</div>";
-  return long
-    ? '<details><summary class="text-xs cursor-pointer py-2">展开长代码（' +
-        token.content.split("\n").length +
-        " 行）</summary>" +
-        content +
-        "</details>"
-    : content;
-};
-function renderCode(text: string, language = "") {
-  const token = new Token("fence", "code", 0);
-  token.content = text;
-  token.info = language;
-  return md.renderer.render([token], md.options, {});
-}
-const blocks = computed(() =>
-  props.parts.map((p) => ({
-    ...p,
-    html:
-      p.type === "text"
-        ? md.render(p.text)
-        : p.type === "code"
-          ? renderCode(p.text, p.language)
-          : "",
-  })),
+const renderer = useMarkdownRenderer(() =>
+  props.parts.some((part) => part.type === "text" || part.type === "code"),
+);
+// 图片加载失败只影响图片本身，无需再次解析同一消息的 Markdown。
+const rendered = computed(() =>
+  props.parts.map((part) =>
+    part.type === "code" || part.type === "text"
+      ? renderer.value?.renderPart(part, labels.value)
+      : undefined,
+  ),
 );
 function copy(event: MouseEvent) {
   const target = event.target as HTMLElement;
@@ -79,7 +48,7 @@ function copy(event: MouseEvent) {
     :class="{ 'wb-message-content-compact': compact }"
     @click="copy"
   >
-    <template v-for="(block, i) in blocks" :key="i"
+    <template v-for="(block, i) in parts" :key="i"
       ><template v-if="block.type === 'image'"
         ><img
           v-if="block.url && !failedImages.has(block.url)"
@@ -90,7 +59,7 @@ function copy(event: MouseEvent) {
           @error="failedImages.add(block.url)"
         />
         <p v-else class="text-text-muted">
-          附件不可用：{{ block.label }}
+          {{ labels.unavailableAttachment(block.label) }}
         </p></template
       >
       <button
@@ -111,7 +80,8 @@ function copy(event: MouseEvent) {
         />
         <span class="break-all">{{ block.label }}</span>
       </button>
-      <div v-else v-html="block.html"
-    /></template>
+      <div v-else-if="rendered[i] !== undefined" v-html="rendered[i]" />
+      <div v-else class="whitespace-pre-wrap">{{ block.text }}</div></template
+    >
   </div>
 </template>

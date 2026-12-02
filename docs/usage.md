@@ -409,3 +409,11 @@ The consuming app owns its final theme values, but it does not need to define ev
 当前分区表单支持普通对象、数组、判别分支及标准标量控件。`record`、秘密和引用字段明确显示不支持，需使用页面式编辑器；不会隐式丢弃字段。
 
 窗口中的 `component` block 设置 `grow: true` 可获得确定的初始视口。`initialMaximized: true` 可默认最大化，仍支持还原。需要连续提交的 footer action 设置 `closeOnSuccess: false`；业务回调成功后自行清理选择或输入。
+
+## 页面浮窗、子窗与列表菜单
+
+`useScopedFloatingWindows(defaults?)` 在同一页面并排打开非模态窗口。调用 `open(definition, { key, cascade: true })` 可为多个窗口设置错位布局，重复打开同一 key 会聚焦已有窗口。`focus(key)` 返回是否找到了窗口，`closeAll()` 关闭当前页面的浮窗。区域停用、KeepAlive 失活或组件卸载时会自动关闭这些窗口。
+
+`useChildDialog(defaults?)` 返回 `openChild(definition, opener)`。传入父窗口的 `parentId` 和触发按钮，子窗口随父窗口关闭。给按钮设置稳定的 DOM ID，移动端关闭子窗、重新挂载父窗后可据此恢复焦点。
+
+列表可使用 `useMenuTrigger({ source: "contextmenu", resolveItems: (row) => itemsFor(row) })`。行绑定 `@contextmenu="menu.onContextMenu($event, row)"` 和 `@keydown="menu.onKeydown($event, row)"`。鼠标菜单在点击位置展开，菜单键或 Shift+F10 在对应行展开。触摸长按可绑定同一 trigger 的 pointer 事件。菜单及待触发的长按随所属页面关闭。

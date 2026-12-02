@@ -1,14 +1,21 @@
-import type { MenuNode, MenuSource } from "./types.js";
+import { useId } from "vue";
+import { useWorkbenchOwner } from "../runtime/workbenchAreaContext.js";
+import type { MenuAnchor, MenuNode, MenuSource } from "./types.js";
 import { useMenuRuntime } from "./useMenuRuntime.js";
 
 const LONG_PRESS_MS = 420;
 
-export function useMenuTrigger(options: {
-  baseId: string;
+export function useMenuTrigger<Context extends unknown[]>(options: {
+  baseId?: string;
   source: MenuSource;
-  resolveItems: () => MenuNode[];
+  resolveItems: (...context: Context) => MenuNode[];
 }) {
-  const { openMenu } = useMenuRuntime();
+  const { openMenu, closeMenu, openMenus } = useMenuRuntime();
+  const id = options.baseId ?? useId();
+  const active = useWorkbenchOwner(() => {
+    clearLongPress();
+    if (openMenus.value.some(menu => menu.id === id)) closeMenu(id);
+  });
   let longPressTimer: ReturnType<typeof setTimeout> | null = null;
 
   function clearLongPress() {
@@ -17,51 +24,45 @@ export function useMenuTrigger(options: {
       longPressTimer = null;
     }
   }
-
-  function openFromAnchor(anchor: { x: number; y: number } | { element: HTMLElement | null }) {
-    openMenu({
-      id: options.baseId,
-      source: options.source,
-      anchor,
-      items: options.resolveItems()
-    });
+  function openFromAnchor(anchor: MenuAnchor, context: Context) {
+    if (active())
+      openMenu({
+        id,
+        source: options.source,
+        anchor,
+        items: options.resolveItems(...context),
+      });
   }
-
-  function onClick(event: MouseEvent) {
-    openFromAnchor({ element: event.currentTarget as HTMLElement | null });
+  function onClick(event: MouseEvent, ...context: Context) {
+    openFromAnchor({ element: event.currentTarget as HTMLElement }, context);
   }
-
-  function onContextMenu(event: MouseEvent) {
+  function onContextMenu(event: MouseEvent, ...context: Context) {
     event.preventDefault();
     clearLongPress();
-    openFromAnchor({ x: event.clientX, y: event.clientY });
+    openFromAnchor({ x: event.clientX, y: event.clientY }, context);
   }
-
-  function onPointerDown(event: PointerEvent) {
-    if (event.pointerType === "mouse") {
+  function onKeydown(event: KeyboardEvent, ...context: Context) {
+    if (event.key !== "ContextMenu" && !(event.key === "F10" && event.shiftKey))
       return;
-    }
-
+    event.preventDefault();
     clearLongPress();
+    openFromAnchor({ element: event.currentTarget as HTMLElement }, context);
+  }
+  function onPointerDown(event: PointerEvent, ...context: Context) {
+    if (event.pointerType === "mouse" || !active()) return;
+    clearLongPress();
+    const anchor = { x: event.clientX, y: event.clientY };
     longPressTimer = setTimeout(() => {
-      openFromAnchor({ x: event.clientX, y: event.clientY });
       longPressTimer = null;
+      openFromAnchor(anchor, context);
     }, LONG_PRESS_MS);
   }
-
-  function onPointerUp() {
-    clearLongPress();
-  }
-
-  function onPointerCancel() {
-    clearLongPress();
-  }
-
   return {
     onClick,
     onContextMenu,
+    onKeydown,
     onPointerDown,
-    onPointerUp,
-    onPointerCancel
+    onPointerUp: clearLongPress,
+    onPointerCancel: clearLongPress,
   };
 }

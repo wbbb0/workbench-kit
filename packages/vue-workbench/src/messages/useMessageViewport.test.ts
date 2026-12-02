@@ -128,3 +128,28 @@ it("连续恢复只执行最新的阅读位置", async () => {
   expect(view.scrollToIndex).toHaveBeenCalledExactlyOnceWith(0, { offset: 12 });
   expect(viewport.restoring.value).toBe(false);
 });
+
+it("中间重排后找回锚点，前插与实时新增在同批更新时独立处理", async () => {
+  let rows = ["A", "B", "C", "D"].map(id => ({ id }));
+  const scrollToIndex = vi.fn();
+  const view = { scrollOffset: 110, scrollSize: 600, viewportSize: 100,
+    findItemIndex: () => 1, getItemOffset: () => 100, scrollToIndex };
+  const viewport = useMessageViewport(shallowRef(view as unknown as VListHandle), () => rows, () => true, () => {});
+  viewport.capture();
+  rows = ["A", "C", "B", "D"].map(id => ({ id }));
+  viewport.changed({ added: 0, prepended: false });
+  await Promise.resolve();
+  expect(scrollToIndex).toHaveBeenLastCalledWith(2, { offset: 10 });
+  rows = [{ id: "old" }, ...rows, { id: "new" }];
+  viewport.changed({ added: 1, prepended: true });
+  await Promise.resolve();
+  expect(scrollToIndex).toHaveBeenLastCalledWith(3, { offset: 10 });
+  expect(viewport.unread.value).toBe(1);
+  viewport.latest();
+  // 返回最新触发重新加载时，旧位置不能抢占同 tick 的贴底请求。
+  viewport.changed({ added: 1, prepended: true });
+  await Promise.resolve();
+  expect(viewport.following.value).toBe(true);
+  expect(viewport.unread.value).toBe(0);
+  expect(scrollToIndex).toHaveBeenLastCalledWith(5, { align: "end" });
+});
