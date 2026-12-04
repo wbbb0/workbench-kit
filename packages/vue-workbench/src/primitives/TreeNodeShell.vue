@@ -4,6 +4,8 @@ import { ChevronRight, ChevronDown, Folder, FolderOpen } from "lucide-vue-next";
 import { useDefaultWorkbenchSelectionNavigation } from "../runtime/workbenchAreaContext.js";
 
 const props = withDefaults(defineProps<{
+  buttonId?: string;
+  descriptionId?: string;
   collapsible?: boolean;
   expanded?: boolean;
   selected?: boolean;
@@ -54,7 +56,11 @@ const collapsibleIcon = computed(() => {
         <slot name="leading" />
       </div>
       <button
+        type="button"
         v-if="collapsible"
+        :id="buttonId"
+        :aria-describedby="descriptionId"
+        :aria-expanded="!!expanded"
         class="min-w-0 flex flex-1 cursor-pointer items-center bg-transparent text-left hover:text-text-primary"
         :style="!$slots.leading && props.indentPx > 0 ? { paddingLeft: `${props.indentPx}px` } : undefined"
         @click="emit('toggle')"
@@ -67,7 +73,10 @@ const collapsibleIcon = computed(() => {
         </div>
       </button>
       <button
+        type="button"
         v-else
+        :id="buttonId"
+        :aria-describedby="descriptionId"
         class="min-w-0 flex flex-1 cursor-pointer items-center bg-transparent text-left hover:text-text-primary"
         :style="!$slots.leading && props.indentPx > 0 ? { paddingLeft: `${props.indentPx}px` } : undefined"
         @click="select"

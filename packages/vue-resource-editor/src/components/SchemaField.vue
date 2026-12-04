@@ -10,6 +10,8 @@ import type { SchemaMeta } from "../types";
 import { useResourceEditorOptions } from "../resourceEditorClient";
 
 const props = defineProps<{
+  errorId?: string;
+  labelId?: string;
   schema: SchemaMeta;
   inputId?: string;
   singleLine?: boolean;
@@ -128,6 +130,7 @@ const readOnlyMultiline = computed(() => {
 <template>
   <SchemaSecretInput
     v-if="schema.secret"
+    :error-id="errorId"
     :input-id="inputId"
     :model-value="displayedValue"
     :disabled="disabled"
@@ -158,6 +161,8 @@ const readOnlyMultiline = computed(() => {
   >
     <input
       :id="inputId"
+      :aria-invalid="errorId ? true : undefined"
+      :aria-describedby="errorId"
       type="checkbox"
       class="cursor-pointer accent-accent"
       :checked="displayedValue === true"
@@ -182,6 +187,9 @@ const readOnlyMultiline = computed(() => {
   <fieldset
     v-else-if="schema.kind === 'enum-set'"
     :id="inputId"
+    :aria-invalid="errorId ? true : undefined"
+    :aria-describedby="errorId"
+    :aria-labelledby="labelId"
     class="flex flex-wrap gap-x-3 gap-y-2"
     :disabled="disabled"
   >
@@ -227,6 +235,8 @@ const readOnlyMultiline = computed(() => {
   <!-- enum -->
   <select
     :id="inputId"
+    :aria-invalid="errorId ? true : undefined"
+    :aria-describedby="errorId"
     v-else-if="schema.kind === 'enum'"
     class="input-base h-6 max-w-60 px-1.5 py-0.5"
     :value="displayedValue !== undefined ? String(displayedValue) : ''"
@@ -269,6 +279,7 @@ const readOnlyMultiline = computed(() => {
   <SchemaNumberInput
     v-else-if="schema.kind === 'number'"
     :schema="schema"
+    :error-id="errorId"
     :input-id="inputId"
     :model-value="displayedValue"
     :default-value="inherited ?? defaultValue"
@@ -284,6 +295,8 @@ const readOnlyMultiline = computed(() => {
   <template v-else-if="schema.kind === 'string' && schema.dynamicRef">
     <select
       :id="inputId"
+      :aria-invalid="errorId ? true : undefined"
+      :aria-describedby="errorId"
       v-if="dynamicOptions !== null && !dynamicOptionsError"
       class="input-base h-6 max-w-60 px-1.5 py-0.5"
       :value="currentStringValue()"
@@ -305,6 +318,8 @@ const readOnlyMultiline = computed(() => {
     <span v-else-if="dynamicOptionsError" class="text-ui text-text-muted">
       <textarea
         :id="inputId"
+        :aria-invalid="errorId ? true : undefined"
+        :aria-describedby="errorId"
         class="input-base min-h-7 w-full max-w-120 resize-y text-ui leading-[1.4]"
         :value="currentStringValue()"
         :disabled="disabled"
@@ -312,7 +327,7 @@ const readOnlyMultiline = computed(() => {
         @input="onInput"
       />
     </span>
-    <span v-else class="text-ui text-text-muted italic text-xs">加载中…</span>
+    <span v-else data-schema-options-pending class="text-ui text-text-muted italic text-xs">加载中…</span>
     <span
       v-if="
         dynamicOptions !== null &&
@@ -327,6 +342,8 @@ const readOnlyMultiline = computed(() => {
   <input
     v-else-if="schema.kind === 'string' && (singleLine || !!schema.format)"
     :id="inputId"
+    :aria-invalid="errorId ? true : undefined"
+    :aria-describedby="errorId"
     :type="
       (
         {
@@ -353,6 +370,8 @@ const readOnlyMultiline = computed(() => {
   <!-- string / null / unknown — textarea for multi-line, input for short -->
   <textarea
     :id="inputId"
+    :aria-invalid="errorId ? true : undefined"
+    :aria-describedby="errorId"
     v-else-if="schema.kind === 'string'"
     class="input-base min-h-7 w-full max-w-120 resize-y text-ui leading-[1.4]"
     :value="displayedValue !== undefined ? String(displayedValue) : ''"
@@ -367,6 +386,8 @@ const readOnlyMultiline = computed(() => {
   <!-- fallback: JSON text -->
   <textarea
     :id="inputId"
+    :aria-invalid="errorId ? true : undefined"
+    :aria-describedby="errorId"
     v-else
     class="input-base min-h-7 w-full max-w-120 resize-y font-mono text-ui leading-[1.4]"
     :value="JSON.stringify(displayedValue, null, 2)"

@@ -558,6 +558,39 @@ body {
     z-index: 10;
   }
 
+  .tree-label {
+    min-width: 0;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .tree-label-dirty {
+    color: var(--text-accent);
+  }
+
+  .tree-meta {
+    font-size: var(--font-size-small);
+    color: var(--text-subtle);
+    white-space: nowrap;
+  }
+
+  .tree-shell-selected {
+    background: var(--surface-selected-muted);
+  }
+
+  @media (hover: hover) {
+    .tree-shell-header:hover {
+      background: var(--surface-hover);
+    }
+  }
+
+  .tree-shell-header button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+
   .list-row {
     border-left: 2px solid transparent;
     transition: background 0.1s, border-color 0.1s, color 0.1s;

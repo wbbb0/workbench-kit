@@ -21,7 +21,9 @@ describe("FileLocationPicker",()=>{
     expect(wrapper.emitted("select")).toBeUndefined();
     const more=wrapper.findAll("button").find(button=>button.text()==="加载更多")!;await more.trigger("click");await flushPromises();
     expect(client.listDirectories.mock.calls[1]?.[1]).toMatchObject({cursor:"next"});expect(wrapper.text()).toContain("other");
-    const child=wrapper.findAll("button").find(button=>button.text()==="child")!;await child.trigger("click");await flushPromises();
+    const child=wrapper.findAll("button").find(button=>button.text()==="child")!;
+    expect(child.attributes("aria-expanded")).toBeUndefined();
+    await child.trigger("click");await flushPromises();
     const select=wrapper.findAll("button").find(button=>button.text()==="选择此位置")!;await select.trigger("click");
     expect(wrapper.emitted("select")?.at(-1)).toEqual([{rootId:"a",path:"child"}]);wrapper.unmount();
   });
@@ -46,6 +48,7 @@ describe("FileTree compatibility",()=>{
     const dir={name:"dir",path:"dir",kind:"directory" as const,sizeBytes:0,updatedAtMs:0};const child={...dir,name:"child",path:"dir/child",kind:"file" as const};
     const wrapper=mount(FileTree,{props:{items:[dir],expandedPaths:["dir"],itemsByPath:{dir:[child]},selectedPath:null,showActions:true,contextActions:true},slots:{directoryEnd:'<span class="directory-footer">More directories</span>'}});
     expect(wrapper.findAll(".directory-footer")).toHaveLength(1);
+    expect(wrapper.get('button[aria-expanded="true"]').text()).toContain("dir");
     const folder=wrapper.findAll("button").find(button=>button.text()==="dir")!;await folder.trigger("click");expect(wrapper.emitted("toggleDirectory")).toEqual([["dir"]]);
     const file=wrapper.findAll("button").find(button=>button.text()==="child")!;await file.trigger("click");expect(wrapper.emitted("selectItem")).toEqual([[child]]);
     await file.trigger("contextmenu");expect(wrapper.emitted("itemAction")?.[0]?.[0]).toEqual(child);

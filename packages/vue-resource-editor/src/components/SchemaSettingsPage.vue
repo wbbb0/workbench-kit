@@ -81,6 +81,7 @@ const props = withDefaults(
     disabled?: boolean;
     showHeader?: boolean;
     searchEnabled?: boolean;
+    preserveRawNumber?: boolean;
     defaultsAsPlaceholders?: boolean;
     showBackButton?: boolean;
     showBreadcrumbs?: boolean;
@@ -97,6 +98,7 @@ const props = withDefaults(
   {
     showHeader: true,
     searchEnabled: true,
+    preserveRawNumber: true,
     defaultsAsPlaceholders: false,
     showBackButton: true,
     showBreadcrumbs: true,
@@ -1169,7 +1171,7 @@ async function changeObjectVariant(event: Event) {
                 :model-value="inputValue(row.path)"
                 :disabled="disabled"
                 :single-line="!row.schema.multiline"
-                preserve-raw-number
+                :preserve-raw-number="preserveRawNumber"
                 @update:model-value="editField(row.path, $event)"
               />
             </div>

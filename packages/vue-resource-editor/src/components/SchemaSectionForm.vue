@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, useId } from "vue";
 import {
   applyVariantChange,
   cloneValueWithoutSecrets,
@@ -34,9 +34,10 @@ const props = withDefaults(
     >;
     disabled?: boolean;
     issues?: { path: string[]; message: string }[];
+    preserveRawNumber?: boolean;
     defaultsAsPlaceholders?: boolean;
   }>(),
-  { defaultsAsPlaceholders: true },
+  { preserveRawNumber: true, defaultsAsPlaceholders: true },
 );
 
 const emit = defineEmits<{
@@ -45,6 +46,9 @@ const emit = defineEmits<{
   secretInput: [path: string[], value: string];
   secret: [path: string[], action: "set" | "clear", value?: string];
 }>();
+
+const idPrefix = useId();
+const fieldId = (path: string[]) => idPrefix + "-" + settingKey(path);
 
 const rows = computed(() => schemaSectionRows(props.schema, props.values));
 const rowDragTargets = computed(() => {
@@ -262,7 +266,7 @@ const issuesFor = (path: string[]) =>
         </button>
         <input
           v-if="row.toggle"
-          :id="'section-' + settingKey(row.toggle.path)"
+          :id="fieldId(row.toggle.path)"
           type="checkbox"
           class="cursor-pointer accent-accent"
           :aria-label="row.title + ' 开关'"
@@ -329,7 +333,7 @@ const issuesFor = (path: string[]) =>
         class="flex flex-wrap items-start gap-x-4 gap-y-2"
       >
         <label
-          :for="'section-' + settingKey(row.path)"
+          :for="fieldId(row.path)"
           :title="row.schema.description"
           class="min-w-[min(100%,10rem)] flex-1 text-sm"
           >{{ row.title }}</label
@@ -338,7 +342,7 @@ const issuesFor = (path: string[]) =>
           <SchemaSecretInput
             v-if="row.schema.secret && secrets !== undefined"
             redacted
-            :input-id="'section-' + settingKey(row.path)"
+            :input-id="fieldId(row.path)"
             :is-set="ownProperty(secrets, settingKey(row.path))"
             :draft-value="secretInputs?.[settingKey(row.path)]"
             :disabled="disabled"
@@ -348,14 +352,14 @@ const issuesFor = (path: string[]) =>
           />
           <SchemaSecretInput
             v-else-if="row.schema.secret"
-            :input-id="'section-' + settingKey(row.path)"
+            :input-id="fieldId(row.path)"
             :model-value="fieldValue(row.path)"
             :disabled="disabled"
             @update:model-value="(value) => editField(row.path, value)"
           />
           <select
             v-else-if="row.schema.reference"
-            :id="'section-' + settingKey(row.path)"
+            :id="fieldId(row.path)"
             class="input-base w-full min-w-0 px-2 py-1"
             :value="fieldValue(row.path) ?? ''"
             :disabled="disabled"
@@ -389,7 +393,7 @@ const issuesFor = (path: string[]) =>
             v-else
             :schema="row.schema"
             :single-line="!row.schema.multiline"
-            :input-id="'section-' + settingKey(row.path)"
+            :input-id="fieldId(row.path)"
             :model-value="fieldValue(row.path)"
             :inherited="
               defaultsAsPlaceholders
@@ -398,7 +402,7 @@ const issuesFor = (path: string[]) =>
             "
             :default-value="row.schema.defaultValue"
             :disabled="disabled"
-            preserve-raw-number
+            :preserve-raw-number="preserveRawNumber"
             :default-presentation="
               defaultsAsPlaceholders ? 'placeholder' : 'value'
             "

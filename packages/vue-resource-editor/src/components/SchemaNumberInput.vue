@@ -3,6 +3,7 @@ import { computed, ref, watch } from "vue";
 import { resolveNumberScale } from "@workbench-kit/schema";
 import type { SchemaMeta } from "../types";
 const props = defineProps<{
+  errorId?: string;
   schema: SchemaMeta;
   inputId?: string;
   modelValue: unknown;
@@ -87,6 +88,8 @@ function input(event: Event) {
     />
     <input
       :id="inputId"
+      :aria-invalid="errorId ? true : undefined"
+      :aria-describedby="errorId"
       :type="preserveRawNumber ? 'text' : 'number'"
       inputmode="decimal"
       class="input-base h-7 min-w-0 flex-1 px-1.5 py-0.5"

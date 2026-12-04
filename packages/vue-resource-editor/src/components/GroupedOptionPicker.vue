@@ -5,6 +5,9 @@ import { deepEqual } from "../editorState.js";
 import { useResourceEditorOptions } from "../resourceEditorClient.js";
 
 const props = defineProps<{
+  errorId?: string;
+  labelId?: string;
+  inputId?: string;
   dynamicRef: string;
   modelValue: unknown;
   effectiveValue?: unknown;
@@ -119,11 +122,15 @@ function formatInvalidValue(value: unknown): string {
 
 <template>
   <div class="flex min-w-0 flex-col gap-1 py-1">
-    <span v-if="groups === null && !loadError" class="text-xs italic text-text-muted">加载中…</span>
+    <span v-if="groups === null && !loadError" data-schema-options-pending class="text-xs italic text-text-muted">加载中…</span>
     <span v-else-if="loadError" class="text-xs text-danger">选项加载失败</span>
     <template v-else>
       <div class="flex min-w-0 flex-wrap items-center gap-1.5">
         <select
+          :id="inputId"
+          :aria-invalid="errorId ? true : undefined"
+          :aria-describedby="errorId"
+          :aria-labelledby="labelId"
           aria-label="选项分组"
           class="input-base h-7 min-w-32 max-w-60 px-1.5 py-0.5"
           :value="selectedGroupKey"

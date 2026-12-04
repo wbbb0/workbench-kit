@@ -3,6 +3,7 @@ import { computed } from "vue";
 import { WorkbenchButton } from "@workbench-kit/vue-workbench";
 
 const props = defineProps<{
+  errorId?: string;
   inputId?: string;
   /** 脱敏协议模式：输入框仅保留未提交缓冲，通过 commit/clear 提交给宿主。 */
   redacted?: boolean;
@@ -37,6 +38,8 @@ const hasValue = computed(() =>
   <div v-else-if="redacted" class="flex flex-wrap items-center gap-2">
     <input
       :id="inputId"
+      :aria-invalid="errorId ? true : undefined"
+      :aria-describedby="errorId"
       type="text"
       autocomplete="off"
       autocapitalize="off"
@@ -66,6 +69,8 @@ const hasValue = computed(() =>
   <div v-else class="flex flex-wrap items-center gap-2">
     <input
       :id="inputId"
+      :aria-invalid="errorId ? true : undefined"
+      :aria-describedby="errorId"
       type="text"
       autocomplete="off"
       autocapitalize="off"

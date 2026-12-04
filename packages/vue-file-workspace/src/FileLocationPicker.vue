@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { WorkbenchButton, TreeNodeShell } from "@workbench-kit/vue-workbench";
+import { WorkbenchButton } from "@workbench-kit/vue-workbench";
+import { Folder } from "lucide-vue-next";
 import type { FileLocation, FileLocationRoot, FileDirectoryEntry, FileLocationClient } from "./operations.js";
 const props = withDefaults(defineProps<{ roots: FileLocationRoot[]; client: FileLocationClient; modelValue?: FileLocation | null; disabled?: boolean; selectLabel?: string; showSelectButton?: boolean; targetDisabledReason?: (location: FileLocation) => string | undefined }>(), { selectLabel: "选择此位置", showSelectButton: true });
 const emit = defineEmits<{ "update:modelValue": [location: FileLocation | null]; select: [location: FileLocation] }>();
@@ -51,10 +52,16 @@ onBeforeUnmount(() => abort?.abort());
         </div>
       </template>
       <template v-else>
-        <TreeNodeShell v-for="item in entries" :key="item.path" icon-mode="files" :collapsible="true" @toggle="!item.disabled && !disabled && navigate({rootId:current!.rootId,path:item.path})">
-          <template #label><span class="flex min-h-11 items-center" :class="{'opacity-50':item.disabled || disabled}" :title="item.disabledReason">{{ item.name }}</span></template>
-          <template #meta><span v-if="item.disabledReason" class="text-xs text-text-muted">{{ item.disabledReason }}</span></template>
-        </TreeNodeShell>
+        <div v-for="item in entries" :key="item.path" :title="item.disabledReason">
+          <WorkbenchButton
+            variant="ghost"
+            class="min-h-11 w-full justify-start"
+            :icon="Folder"
+            :disabled="item.disabled || disabled"
+            @click="navigate({ rootId: current!.rootId, path: item.path })"
+          >{{ item.name }}</WorkbenchButton>
+          <p v-if="item.disabledReason" class="text-xs text-text-muted">{{ item.disabledReason }}</p>
+        </div>
         <p v-if="!loading && !entries.length && !error" class="py-4 text-text-muted">没有子目录</p>
         <WorkbenchButton v-if="cursor" :disabled="loading" @click="load(true)">加载更多</WorkbenchButton>
       </template>

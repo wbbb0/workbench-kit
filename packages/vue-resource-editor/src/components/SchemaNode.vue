@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch } from "vue";
+import { ref, computed, nextTick, onBeforeUnmount, useId, watch } from "vue";
 import {
   applyVariantChange,
   cloneJsonValue,
@@ -22,6 +22,8 @@ import { canUnsetNodeValue, deepEqual, removeValueAtPathAndPrune, type PathSegme
 import { compareRecordKeys, nextDuplicateRecordKey, settingKey } from "../settingsPages";
 import { useArrayDragReorder } from "../composables/useArrayDragReorder";
 
+import { partitionTreeIssues, useTreeFocusRequest, type TreeIssue } from "../composables/treeFeedback";
+
 type HeaderAction = EditorNodeAction;
 type HeaderActionIcon = EditorNodeAction["icon"];
 
@@ -42,6 +44,9 @@ const props = defineProps<{
   effectiveValue?: unknown;
   /** 当前节点路径。根节点可省略。 */
   path?: PathSegment[];
+  issues?: readonly TreeIssue[];
+  focusPath?: readonly PathSegment[];
+  preserveRawNumber?: boolean;
   /** 后端返回的编辑器功能开关。 */
   editorFeatures?: EditorFeatures;
   /** 当前递归深度。 */
@@ -69,6 +74,9 @@ const emit = defineEmits<{ "update:modelValue": [value: unknown] }>();
 const depth = computed(() => props.depth ?? 0);
 const path = computed(() => props.path ?? []);
 const open = ref(depth.value <= 0); // 若要默认展开n层，改为 depth.value <= n
+const inputId = useId();
+const nodeElement = ref<HTMLElement | null>(null);
+const focusChild = useTreeFocusRequest(() => props.focusPath, () => path.value, () => nodeElement.value, resolveFocus);
 const recordMutationPending = ref(false);
 const interactionsDisabled = computed(() => props.disabled || props.readOnly || recordMutationPending.value);
 
@@ -99,6 +107,10 @@ function appendPath(segment: PathSegment): PathSegment[] {
 }
 
 const label = computed(() => props.headerLabel ?? props.node.schema.title ?? props.fieldKey ?? "");
+const isFieldRow = computed(() => props.node.kind === "field" || (props.node.kind === "group" && !!props.node.schema.dynamicRef));
+const fieldHasLabelTarget = computed(() =>
+  !props.readOnly && props.node.schema.kind !== "literal" && props.node.schema.kind !== "enum-set"
+);
 const description = computed(() => props.headerDescription ?? props.node.schema.description);
 const headerMeta = computed(() => {
   if (props.headerMeta !== undefined) {
@@ -178,6 +190,132 @@ const visibleGroupChildren = computed(() => {
 const hasGroupBody = computed(() =>
   !!groupVariantInfo.value || Object.keys(visibleGroupChildren.value).length > 0
 );
+// 子节点只接收本分支的错误。被开关或变体隐藏的字段在父节点展示。
+const issuesByChild = computed(() => partitionTreeIssues(path.value, props.issues ?? []));
+const toggleIssueKey = computed(() =>
+  !isFieldRow.value && showGroupHeader.value && groupToggleChild.value ? groupToggleKey.value : undefined
+);
+const variantIssueKey = computed(() =>
+  !isFieldRow.value && groupVariantInfo.value && props.node.schema.variantBy !== toggleIssueKey.value
+    ? props.node.schema.variantBy
+    : undefined
+);
+const unionIssueKey = computed(() =>
+  props.node.kind === "union" ? props.node.schema.discriminator : undefined
+);
+const toggleIssues = computed(() => toggleIssueKey.value ? issuesByChild.value.children.get(toggleIssueKey.value) : undefined);
+const variantIssues = computed(() => variantIssueKey.value ? issuesByChild.value.children.get(variantIssueKey.value) : undefined);
+const toggleErrorId = computed(() =>
+  props.issues?.length && toggleIssues.value?.length ? inputId + "-toggle-errors" : undefined
+);
+const variantErrorId = computed(() =>
+  props.issues?.length && variantIssues.value?.length ? inputId + "-variant-errors" : undefined
+);
+const unionBranchIssues = computed(() => {
+  if (!props.issues?.length) return undefined;
+  const { children } = issuesByChild.value;
+  if (!children.size) return undefined;
+  const issues: TreeIssue[] = [];
+  for (const [key, bucket] of children) {
+    if (key !== unionIssueKey.value) issues.push(...bucket);
+  }
+  return issues.length ? issues : undefined;
+});
+const localIssues = computed(() => {
+  const { children, local } = issuesByChild.value;
+  if (!children.size) return local;
+  const result = [...local];
+  for (const [key, issues] of children) {
+    if (key === toggleIssueKey.value || key === variantIssueKey.value) continue;
+    if (key === unionIssueKey.value || !hasRenderedChild(key)) result.push(...issues);
+  }
+  return result;
+});
+const errorId = computed(() => props.issues?.length && localIssues.value.length ? inputId + "-errors" : undefined);
+const isCollapsed = computed(() => !open.value && (
+  props.node.kind === "array" || props.node.kind === "record" || (showGroupHeader.value && hasGroupBody.value)
+));
+const collapsedErrors = computed(() => isCollapsed.value
+  ? issuesByChild.value.descendants + issuesByChild.value.local.length - localIssues.value.length
+    - (toggleIssues.value?.length ?? 0) - (variantIssues.value?.length ?? 0)
+  : 0);
+
+const feedbackId = computed(() => errorId.value ?? (props.issues?.length && collapsedErrors.value ? inputId + "-errors" : undefined));
+const groupHeaderFeedbackId = computed(() =>
+  props.issues?.length
+    ? [feedbackId.value, !open.value ? variantErrorId.value : undefined].filter(Boolean).join(" ") || undefined
+    : undefined
+);
+
+function hasRenderedChild(key: string) {
+  switch (props.node.kind) {
+    case "group": return !props.node.schema.dynamicRef && Object.hasOwn(visibleGroupChildren.value, key);
+    case "array": return /^(0|[1-9]\d*)$/.test(key) && Number(key) < displayedItems.value.length;
+    case "record": return Object.hasOwn(displayedRecord.value, key);
+    case "union": return !!activeUnionNode.value;
+    default: return false;
+  }
+}
+
+async function resolveFocus(target: readonly PathSegment[], signal: AbortSignal): Promise<HTMLElement | undefined> {
+  const root = nodeElement.value;
+  if (!root || signal.aborted) return;
+  const next = target[path.value.length];
+  let id = inputId;
+  if (next !== undefined) {
+    const key = String(next);
+    if (key === groupToggleKey.value) id += "-toggle";
+    else if (key === props.node.schema.variantBy && groupVariantInfo.value) {
+      if (!open.value) {
+        open.value = true;
+        await nextTick();
+      }
+      id += "-variant";
+    } else if (hasRenderedChild(key) && !(props.node.kind === "union" && key === props.node.schema.discriminator)) {
+      if (!open.value) {
+        open.value = true;
+        await nextTick();
+      }
+      if (signal.aborted || nodeElement.value !== root) return;
+      const child = focusChild(props.node.kind === "union" ? null : key, target, signal);
+      if (child) return child;
+    }
+  }
+  if (id === inputId && isFieldRow.value && props.node.schema.dynamicRef && !interactionsDisabled.value && !signal.aborted) {
+    const waiting = waitForOptions(root, signal);
+    if (waiting) await waiting;
+  }
+  if (signal.aborted || nodeElement.value !== root) return;
+  if (id === inputId && props.node.kind === "group" && !isFieldRow.value && !showGroupHeader.value) return root;
+
+  const tree = root.getRootNode();
+  const byId = tree instanceof Document || tree instanceof DocumentFragment ? tree.getElementById(id) : null;
+  const control = byId && root.contains(byId) ? byId : root.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
+  const primary = control?.tagName === "FIELDSET" ? control.querySelector<HTMLElement>("input:enabled") : control;
+  return primary && !primary.matches(":disabled") ? primary : root;
+}
+
+let stopWaitingForOptions: (() => void) | undefined;
+onBeforeUnmount(() => stopWaitingForOptions?.());
+
+function waitForOptions(root: HTMLElement, signal: AbortSignal) {
+  const pending = () => root.querySelector("[data-schema-options-pending]");
+  if (!pending()) return;
+  return new Promise<void>(resolve => {
+    const observer = new MutationObserver(() => {
+      if (!pending()) finish();
+    });
+    function finish() {
+      observer.disconnect();
+      signal.removeEventListener("abort", finish);
+      stopWaitingForOptions = undefined;
+      resolve();
+    }
+    stopWaitingForOptions = finish;
+    signal.addEventListener("abort", finish, { once: true });
+    observer.observe(root, { childList: true, subtree: true });
+  });
+}
 function onGroupVariantSelect(event: Event) {
   if (interactionsDisabled.value || props.node.kind !== "group") return;
   const next = (event.target as HTMLSelectElement).value || undefined;
@@ -706,176 +844,205 @@ function onUnionSelect(event: Event) {
 </script>
 
 <template>
-  <div v-if="node.kind === 'field'" :class="['editor-field-row flex min-w-0 flex-col items-stretch gap-1 py-1 pr-0', nodeClasses]">
-    <div v-if="showFieldHeader" class="flex min-w-0 items-center justify-between gap-2 py-px">
-      <div class="min-w-0 flex flex-1 items-center gap-1">
-        <template v-if="headerEditing">
-          <input
-            class="input-base h-7 min-w-0 flex-1 rounded-md px-2 font-mono text-small"
-            v-model="headerEditDraft"
-            :placeholder="headerEditPlaceholder ?? '输入名称'"
-            :disabled="interactionsDisabled"
-            autofocus
-            @blur="onHeaderEditBlur"
-            @keydown.enter.prevent="onHeaderEditEnter"
-          />
-        </template>
-        <span v-else-if="label" class="min-w-0 flex items-center gap-1 truncate text-small leading-[1.3]" :title="description || label">
-          <span :class="[
-            currentPathDirty ? 'text-text-accent' : 'text-text-primary',
-            showLocalValue ? 'font-bold' : 'font-medium'
-          ]">
-            {{ label }}
-            <span v-if="node.schema.optional" class="ml-px text-text-subtle">?</span>
-          </span>
-          <span v-if="currentPathDirty" class="editor-dirty-dot" aria-hidden="true"></span>
-        </span>
+  <div ref="nodeElement" tabindex="-1" :class="[nodeClasses, { 'editor-field-row flex min-w-0 flex-col items-stretch gap-1 py-1 pr-0': isFieldRow }]">
+    <template v-if="isFieldRow">
+      <div v-if="showFieldHeader" class="flex min-w-0 items-center justify-between gap-2 py-px">
+        <div class="min-w-0 flex flex-1 items-center gap-1">
+          <template v-if="headerEditing">
+            <input
+              class="input-base h-7 min-w-0 flex-1 rounded-md px-2 font-mono text-small"
+              v-model="headerEditDraft"
+              :placeholder="headerEditPlaceholder ?? '输入名称'"
+              :disabled="interactionsDisabled"
+              autofocus
+              @blur="onHeaderEditBlur"
+              @keydown.enter.prevent="onHeaderEditEnter"
+            />
+          </template>
+          <component
+            :is="fieldHasLabelTarget ? 'label' : 'span'"
+            v-else-if="label"
+            :id="inputId + '-label'"
+            :for="fieldHasLabelTarget ? inputId : undefined"
+            class="min-w-0 flex items-center gap-1 truncate text-small leading-[1.3]" :title="description || label">
+            <span :class="[
+              currentPathDirty ? 'text-text-accent' : 'text-text-primary',
+              showLocalValue ? 'font-bold' : 'font-medium'
+            ]">
+              {{ label }}
+              <span v-if="node.schema.optional" class="ml-px text-text-subtle" aria-hidden="true">?</span>
+            </span>
+            <span v-if="currentPathDirty" class="editor-dirty-dot" aria-hidden="true"></span>
+          </component>
+        </div>
+        <div class="flex shrink-0 items-center gap-1">
+          <span v-if="headerMeta !== undefined" class="tree-meta font-mono">{{ headerMeta }}</span>
+          <button
+            type="button"
+            v-for="action in mergedHeaderActions"
+            :key="action.key"
+            class="flex items-center rounded-sm bg-transparent p-1 text-text-subtle hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40"
+            :class="action.danger ? 'hover:text-danger' : ''"
+            :title="action.title"
+            :disabled="interactionsDisabled || action.disabled"
+            @click.stop="onHeaderActionClick(action)"
+          >
+            <component :is="actionIcon(action.icon)" :size="12" :stroke-width="2" />
+            <span v-if="action.label" class="ml-1">{{ action.label }}</span>
+          </button>
+        </div>
       </div>
-      <div class="flex shrink-0 items-center gap-1">
-        <span v-if="headerMeta !== undefined" class="tree-meta font-mono">{{ headerMeta }}</span>
-        <button
-          v-for="action in mergedHeaderActions"
-          :key="action.key"
-          class="flex items-center rounded-sm bg-transparent p-1 text-text-subtle hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40"
-          :class="action.danger ? 'hover:text-danger' : ''"
-          :title="action.title"
-          :disabled="interactionsDisabled || action.disabled"
-          @click.stop="onHeaderActionClick(action)"
-        >
-          <component :is="actionIcon(action.icon)" :size="12" :stroke-width="2" />
-          <span v-if="action.label" class="ml-1">{{ action.label }}</span>
-        </button>
-      </div>
-    </div>
-    <SchemaField
-      :schema="node.schema"
-      :model-value="modelValue"
-      :inherited="inherited"
-      :default-value="defaultValue"
-      :disabled="disabled"
-      :read-only="readOnly"
-      @update:model-value="emit('update:modelValue', $event)"
-    />
-  </div>
+      <SchemaField
+        v-if="node.kind === 'field'"
+        :input-id="inputId"
+        :label-id="label && !headerEditing ? inputId + '-label' : undefined"
+        :error-id="errorId"
+        :preserve-raw-number="preserveRawNumber"
+        :schema="node.schema"
+        :model-value="modelValue"
+        :inherited="inherited"
+        :default-value="defaultValue"
+        :disabled="disabled"
+        :read-only="readOnly"
+        @update:model-value="emit('update:modelValue', $event)"
+      />
+      <GroupedOptionPicker
+        v-else-if="node.schema.dynamicRef"
+        :input-id="inputId"
+        :label-id="label && !headerEditing ? inputId + '-label' : undefined"
+        :error-id="errorId"
+        :dynamic-ref="node.schema.dynamicRef"
+        :model-value="modelValue"
+        :effective-value="effectiveValue"
+        :inherited="inherited"
+        :default-value="defaultValue"
+        :disabled="disabled"
+        :read-only="readOnly"
+        @update:model-value="emit('update:modelValue', $event)"
+      />
+    </template>
 
-  <div
-    v-else-if="node.kind === 'group' && node.schema.dynamicRef"
-    :class="['editor-field-row flex min-w-0 flex-col items-stretch gap-1 py-1 pr-0', nodeClasses]"
-  >
-    <div v-if="showFieldHeader" class="flex min-w-0 items-center justify-between gap-2 py-px">
-      <div class="min-w-0 flex flex-1 items-center gap-1">
-        <template v-if="headerEditing">
+    <template v-else-if="node.kind === 'group'">
+      <TreeNodeShell
+        v-if="showGroupHeader"
+        :button-id="inputId"
+        :description-id="groupHeaderFeedbackId"
+        :collapsible="hasGroupBody"
+        :expanded="hasGroupBody && open"
+        :child-inset="false"
+        @toggle="open = !open"
+      >
+        <template v-if="groupToggleChild" #leading>
           <input
-            class="input-base h-7 min-w-0 flex-1 rounded-md px-2 font-mono text-small"
-            v-model="headerEditDraft"
-            :placeholder="headerEditPlaceholder ?? '输入名称'"
+            :id="inputId + '-toggle'"
+            :aria-invalid="toggleErrorId ? true : undefined"
+            :aria-describedby="toggleErrorId"
+            type="checkbox"
+            class="cursor-pointer accent-accent"
+            :aria-label="(groupToggleChild.field.title ?? groupToggleChild.node.schema.title ?? label) + ' 开关'"
+            :checked="groupToggleActive"
             :disabled="interactionsDisabled"
-            autofocus
-            @blur="onHeaderEditBlur"
-            @keydown.enter.prevent="onHeaderEditEnter"
-          />
-        </template>
-        <span v-else-if="label" class="min-w-0 flex items-center gap-1 truncate text-small leading-[1.3]" :title="description || label">
-          <span :class="[
-            currentPathDirty ? 'text-text-accent' : 'text-text-primary',
-            showLocalValue ? 'font-bold' : 'font-medium'
-          ]">
-            {{ label }}
-            <span v-if="node.schema.optional" class="ml-px text-text-subtle">?</span>
-          </span>
-          <span v-if="currentPathDirty" class="editor-dirty-dot" aria-hidden="true"></span>
-        </span>
-      </div>
-      <div class="flex shrink-0 items-center gap-1">
-        <span v-if="headerMeta !== undefined" class="tree-meta font-mono">{{ headerMeta }}</span>
-        <button
-          v-for="action in mergedHeaderActions"
-          :key="action.key"
-          class="flex items-center rounded-sm bg-transparent p-1 text-text-subtle hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40"
-          :class="action.danger ? 'hover:text-danger' : ''"
-          :title="action.title"
-          :disabled="interactionsDisabled || action.disabled"
-          @click.stop="onHeaderActionClick(action)"
-        >
-          <component :is="actionIcon(action.icon)" :size="12" :stroke-width="2" />
-          <span v-if="action.label" class="ml-1">{{ action.label }}</span>
-        </button>
-      </div>
-    </div>
-    <GroupedOptionPicker
-      :dynamic-ref="node.schema.dynamicRef"
-      :model-value="modelValue"
-      :effective-value="effectiveValue"
-      :inherited="inherited"
-      :default-value="defaultValue"
-      :disabled="disabled"
-      :read-only="readOnly"
-      @update:model-value="emit('update:modelValue', $event)"
-    />
-  </div>
-
-  <div v-else-if="node.kind === 'group'" :class="nodeClasses">
-    <TreeNodeShell
-      v-if="showGroupHeader"
-      :collapsible="hasGroupBody"
-      :expanded="hasGroupBody && open"
-      :child-inset="false"
-      @toggle="open = !open"
-    >
-      <template v-if="groupToggleChild" #leading>
-        <input
-          type="checkbox"
-          class="cursor-pointer accent-accent"
-          :aria-label="(groupToggleChild.field.title ?? groupToggleChild.node.schema.title ?? label) + ' 开关'"
-          :checked="groupToggleActive"
-          :disabled="interactionsDisabled"
-          @click.stop
-          @change="onGroupChildUpdate(groupToggleKey!, ($event.target as HTMLInputElement).checked)"
-        />
-      </template>
-      <template #label>
-        <template v-if="headerEditing">
-          <input
-            v-model="headerEditDraft"
-            class="input-base h-7 min-w-0 flex-1 rounded-md px-2 font-mono text-small"
-            :placeholder="headerEditPlaceholder ?? '输入名称'"
-            :disabled="interactionsDisabled"
-            autofocus
-            @blur="onHeaderEditBlur"
-            @keydown.enter.prevent="onHeaderEditEnter"
             @click.stop
+            @change="onGroupChildUpdate(groupToggleKey!, ($event.target as HTMLInputElement).checked)"
           />
         </template>
-        <span v-else :class="labelClasses" :title="description">
-          {{ label }}
-          <span v-if="currentPathDirty" class="editor-dirty-dot" aria-hidden="true"></span>
-        </span>
-      </template>
-      <template v-if="nodePreview || headerMeta !== undefined" #meta>
-        <span v-if="nodePreview" class="tree-meta max-w-48 truncate text-text-muted" :title="nodePreview">{{ nodePreview }}</span>
-        <span v-if="headerMeta !== undefined" class="tree-meta">{{ headerMeta }}</span>
-      </template>
-      <template #actions>
-        <button
-          v-for="action in mergedHeaderActions"
-          :key="action.key"
-          class="flex items-center rounded-sm bg-transparent p-1 text-text-subtle hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40"
-          :class="action.danger ? 'hover:text-danger' : ''"
-          :title="action.title"
-          :disabled="interactionsDisabled || action.disabled"
-          @click.stop="onHeaderActionClick(action)"
-        >
-          <component :is="actionIcon(action.icon)" :size="12" :stroke-width="2" />
-          <span v-if="action.label" class="ml-1">{{ action.label }}</span>
-        </button>
-      </template>
+        <template #label>
+          <template v-if="headerEditing">
+            <input
+              v-model="headerEditDraft"
+              class="input-base h-7 min-w-0 flex-1 rounded-md px-2 font-mono text-small"
+              :placeholder="headerEditPlaceholder ?? '输入名称'"
+              :disabled="interactionsDisabled"
+              autofocus
+              @blur="onHeaderEditBlur"
+              @keydown.enter.prevent="onHeaderEditEnter"
+              @click.stop
+            />
+          </template>
+          <span v-else :class="labelClasses" :title="description">
+            {{ label }}
+            <span v-if="currentPathDirty" class="editor-dirty-dot" aria-hidden="true"></span>
+          </span>
+        </template>
+        <template v-if="nodePreview || headerMeta !== undefined" #meta>
+          <span v-if="nodePreview" class="tree-meta max-w-48 truncate text-text-muted" :title="nodePreview">{{ nodePreview }}</span>
+          <span v-if="headerMeta !== undefined" class="tree-meta">{{ headerMeta }}</span>
+        </template>
+        <template #actions>
+          <button
+            type="button"
+            v-for="action in mergedHeaderActions"
+            :key="action.key"
+            class="flex items-center rounded-sm bg-transparent p-1 text-text-subtle hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40"
+            :class="action.danger ? 'hover:text-danger' : ''"
+            :title="action.title"
+            :disabled="interactionsDisabled || action.disabled"
+            @click.stop="onHeaderActionClick(action)"
+          >
+            <component :is="actionIcon(action.icon)" :size="12" :stroke-width="2" />
+            <span v-if="action.label" class="ml-1">{{ action.label }}</span>
+          </button>
+        </template>
 
-      <div v-if="hasGroupBody" class="ml-1.5 border-l border-border-default pl-4">
+        <div v-if="hasGroupBody" class="ml-1.5 border-l border-border-default pl-4">
+          <div v-if="groupVariantInfo" class="flex items-center gap-2 py-1">
+            <span class="text-small text-text-muted">{{ groupVariantInfo.label }}</span>
+            <select
+              class="input-base min-h-6 max-w-60 px-1.5 py-0.5 text-small"
+              :id="inputId + '-variant'"
+              :aria-label="groupVariantInfo.label"
+              :aria-invalid="variantErrorId ? true : undefined"
+              :aria-describedby="variantErrorId"
+              :value="groupVariantInfo.currentKey ?? ''"
+              :disabled="interactionsDisabled"
+              @change="onGroupVariantSelect"
+            >
+              <option v-if="groupVariantInfo.optional" value="">未设置</option>
+              <option
+                v-for="opt in groupVariantInfo.options"
+                :key="opt.value"
+                :value="opt.value"
+                :disabled="opt.disabled"
+              >
+                {{ opt.label }}
+              </option>
+            </select>
+          </div>
+          <SchemaNode
+            v-for="(child, key) in visibleGroupChildren"
+            :key="key"
+            :node="child.node"
+            :field-key="key"
+            :header-label="child.field.title"
+            :header-description="child.field.description"
+            :model-value="asObj(modelValue)[key]"
+            :inherited="childInheritedValue(key)"
+            :default-value="childDefaultValue(key)"
+            :stored-value="childStoredValue(key)"
+            :effective-value="childEffectiveValue(key)"
+            :path="appendPath(key)"
+            :issues="issues?.length ? issuesByChild.children.get(key) : undefined"
+            :editor-features="editorFeatures"
+            :preserve-raw-number="preserveRawNumber"
+            :depth="depth + 1"
+            :disabled="disabled"
+            :read-only="readOnly"
+            :before-record-mutation="beforeRecordMutation"
+            :node-actions="nodeActions"
+            @update:model-value="onGroupChildUpdate(key, $event)"
+          />
+        </div>
+      </TreeNodeShell>
+
+      <div v-else>
         <div v-if="groupVariantInfo" class="flex items-center gap-2 py-1">
           <span class="text-small text-text-muted">{{ groupVariantInfo.label }}</span>
           <select
             class="input-base min-h-6 max-w-60 px-1.5 py-0.5 text-small"
+            :id="inputId + '-variant'"
             :aria-label="groupVariantInfo.label"
+            :aria-invalid="variantErrorId ? true : undefined"
+            :aria-describedby="variantErrorId"
             :value="groupVariantInfo.currentKey ?? ''"
             :disabled="interactionsDisabled"
             @change="onGroupVariantSelect"
@@ -904,7 +1071,9 @@ function onUnionSelect(event: Event) {
           :stored-value="childStoredValue(key)"
           :effective-value="childEffectiveValue(key)"
           :path="appendPath(key)"
+          :issues="issues?.length ? issuesByChild.children.get(key) : undefined"
           :editor-features="editorFeatures"
+          :preserve-raw-number="preserveRawNumber"
           :depth="depth + 1"
           :disabled="disabled"
           :read-only="readOnly"
@@ -913,237 +1082,31 @@ function onUnionSelect(event: Event) {
           @update:model-value="onGroupChildUpdate(key, $event)"
         />
       </div>
-    </TreeNodeShell>
+    </template>
 
-    <div v-else>
-      <div v-if="groupVariantInfo" class="flex items-center gap-2 py-1">
-        <span class="text-small text-text-muted">{{ groupVariantInfo.label }}</span>
-        <select
-          class="input-base min-h-6 max-w-60 px-1.5 py-0.5 text-small"
-          :aria-label="groupVariantInfo.label"
-          :value="groupVariantInfo.currentKey ?? ''"
-          :disabled="interactionsDisabled"
-          @change="onGroupVariantSelect"
-        >
-          <option v-if="groupVariantInfo.optional" value="">未设置</option>
-          <option
-            v-for="opt in groupVariantInfo.options"
-            :key="opt.value"
-            :value="opt.value"
-            :disabled="opt.disabled"
-          >
-            {{ opt.label }}
-          </option>
-        </select>
-      </div>
-      <SchemaNode
-        v-for="(child, key) in visibleGroupChildren"
-        :key="key"
-        :node="child.node"
-        :field-key="key"
-        :header-label="child.field.title"
-        :header-description="child.field.description"
-        :model-value="asObj(modelValue)[key]"
-        :inherited="childInheritedValue(key)"
-        :default-value="childDefaultValue(key)"
-        :stored-value="childStoredValue(key)"
-        :effective-value="childEffectiveValue(key)"
-        :path="appendPath(key)"
-        :editor-features="editorFeatures"
-        :depth="depth + 1"
-        :disabled="disabled"
-        :read-only="readOnly"
-        :before-record-mutation="beforeRecordMutation"
-        :node-actions="nodeActions"
-        @update:model-value="onGroupChildUpdate(key, $event)"
-      />
-    </div>
-  </div>
-
-  <div v-else-if="node.kind === 'array'" :class="nodeClasses">
-    <TreeNodeShell collapsible :expanded="open" :meta="headerMeta" :child-inset="false" @toggle="open = !open">
-      <template #label>
-        <template v-if="headerEditing">
-          <input
-            v-model="headerEditDraft"
-            class="input-base h-7 min-w-0 flex-1 rounded-md px-2 font-mono text-small"
-            :placeholder="headerEditPlaceholder ?? '输入名称'"
-            :disabled="interactionsDisabled"
-            autofocus
-            @blur="onHeaderEditBlur"
-            @keydown.enter.prevent="onHeaderEditEnter"
-            @click.stop
-          />
+    <template v-else-if="node.kind === 'array'">
+      <TreeNodeShell :button-id="inputId" :description-id="feedbackId" collapsible :expanded="open" :meta="headerMeta" :child-inset="false" @toggle="open = !open">
+        <template #label>
+          <template v-if="headerEditing">
+            <input
+              v-model="headerEditDraft"
+              class="input-base h-7 min-w-0 flex-1 rounded-md px-2 font-mono text-small"
+              :placeholder="headerEditPlaceholder ?? '输入名称'"
+              :disabled="interactionsDisabled"
+              autofocus
+              @blur="onHeaderEditBlur"
+              @keydown.enter.prevent="onHeaderEditEnter"
+              @click.stop
+            />
+          </template>
+          <span v-else :class="labelClasses" :title="description">
+            {{ label }}
+            <span v-if="currentPathDirty" class="editor-dirty-dot" aria-hidden="true"></span>
+          </span>
         </template>
-        <span v-else :class="labelClasses" :title="description">
-          {{ label }}
-          <span v-if="currentPathDirty" class="editor-dirty-dot" aria-hidden="true"></span>
-        </span>
-      </template>
-      <template #actions>
-        <button
-          v-for="action in mergedHeaderActions"
-          :key="action.key"
-          class="flex items-center rounded-sm bg-transparent p-1 text-text-subtle hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40"
-          :class="action.danger ? 'hover:text-danger' : ''"
-          :title="action.title"
-          :disabled="interactionsDisabled || action.disabled"
-          @click.stop="onHeaderActionClick(action)"
-        >
-          <component :is="actionIcon(action.icon)" :size="12" :stroke-width="2" />
-          <span v-if="action.label" class="ml-1">{{ action.label }}</span>
-        </button>
-      </template>
-
-      <div data-drag-container class="ml-1.5 border-l border-border-default pl-4">
-        <div
-          v-for="(item, idx) in displayedItems"
-          :key="idx"
-          :data-drag-group="arrayDragGroup"
-          :data-drag-index="idx"
-          class="flex items-start gap-1 py-1 transition-[opacity,box-shadow]"
-          :class="arrayDropClasses(arrayDragGroup, idx)"
-        >
+        <template #actions>
           <button
-            v-if="!interactionsDisabled"
             type="button"
-            title="拖动调整顺序"
-            aria-label="拖动调整顺序"
-            data-drag-handle
-            class="mt-1.5 flex shrink-0 touch-none items-center rounded p-0.5 text-text-muted enabled:cursor-grab enabled:hover:text-text-primary active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-35"
-            :disabled="displayedItems.length <= 1"
-            @pointerdown="startArrayDrag(arrayDragGroup, idx, $event)"
-          >
-            <GripVertical :size="12" />
-          </button>
-          <SchemaNode
-            :node="node.item"
-            :field-key="isComplexNode(node.item) ? undefined : `项目 ${idx + 1}`"
-            :header-meta="`#${idx + 1}`"
-            :header-actions="interactionsDisabled ? [] : [
-              { key: `array-up-${idx}`, icon: 'up', title: '上移', disabled: idx === 0, onClick: () => moveArrayItem(idx, -1) },
-              { key: `array-down-${idx}`, icon: 'down', title: '下移', disabled: idx === displayedItems.length - 1, onClick: () => moveArrayItem(idx, 1) },
-              { key: `array-copy-${idx}`, icon: 'copy', title: '复制', onClick: () => duplicateArrayItem(idx) },
-              { key: `array-remove-${idx}`, icon: 'trash', title: '删除', danger: true, onClick: () => removeArrayItem(idx) }
-            ]"
-            :header-label="isComplexNode(node.item) ? undefined : `项目 ${idx + 1}`"
-            :model-value="items[idx]"
-            :inherited="inheritedArrayItem(idx)"
-            :default-value="defaultArrayItem(idx)"
-            :stored-value="storedArrayItem(idx)"
-            :effective-value="effectiveArrayItem(idx)"
-            :path="appendPath(idx)"
-            :editor-features="editorFeatures"
-            :depth="depth + 1"
-            :disabled="disabled"
-            :read-only="readOnly"
-            :before-record-mutation="beforeRecordMutation"
-            :node-actions="nodeActions"
-            :force-header="!isComplexNode(node.item)"
-            class="min-w-0 flex-1"
-            @update:model-value="onArrayItemUpdate(idx, $event)"
-          />
-        </div>
-        <button
-          v-if="!interactionsDisabled"
-          class="mt-1 flex cursor-pointer items-center gap-1 rounded-sm border border-dashed border-border-default bg-transparent px-2 py-0.75 text-small text-text-muted hover:border-text-muted hover:text-text-primary"
-          @click="addArrayItem"
-        >
-          <Plus :size="12" :stroke-width="2" /> 添加
-        </button>
-      </div>
-    </TreeNodeShell>
-  </div>
-
-  <div v-else-if="node.kind === 'record'" :class="nodeClasses">
-    <TreeNodeShell collapsible :expanded="open" :meta="headerMeta" :child-inset="false" @toggle="open = !open">
-      <template #label>
-        <template v-if="headerEditing">
-          <input
-            v-model="headerEditDraft"
-            class="input-base h-7 min-w-0 flex-1 rounded-md px-2 font-mono text-small"
-            :placeholder="headerEditPlaceholder ?? '输入名称'"
-            :disabled="interactionsDisabled"
-            autofocus
-            @blur="onHeaderEditBlur"
-            @keydown.enter.prevent="onHeaderEditEnter"
-            @click.stop
-          />
-        </template>
-        <span v-else :class="labelClasses" :title="description">
-          {{ label }}
-          <span v-if="currentPathDirty" class="editor-dirty-dot" aria-hidden="true"></span>
-        </span>
-      </template>
-      <template #actions>
-        <button
-          v-for="action in mergedHeaderActions"
-          :key="action.key"
-          class="flex items-center rounded-sm bg-transparent p-1 text-text-subtle hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40"
-          :class="action.danger ? 'hover:text-danger' : ''"
-          :title="action.title"
-          :disabled="interactionsDisabled || action.disabled"
-          @click.stop="onHeaderActionClick(action)"
-        >
-          <component :is="actionIcon(action.icon)" :size="12" :stroke-width="2" />
-          <span v-if="action.label" class="ml-1">{{ action.label }}</span>
-        </button>
-      </template>
-
-      <div class="ml-1.5 border-l border-border-default pl-4">
-        <div v-for="[key] in recordEntries" :key="key" class="py-1">
-          <SchemaNode
-            :node="node.value"
-            :field-key="isComplexNode(node.value) ? undefined : key"
-            :header-label="key"
-            :header-editing="editingRecordKey === key"
-            :header-edit-value="key"
-            :header-edit-placeholder="'输入 key'"
-            :header-actions="interactionsDisabled ? [] : recordHeaderActions(key)"
-            :model-value="asObj(modelValue)[key]"
-            :inherited="inheritedRecordValue(key)"
-            :default-value="defaultRecordValue(key)"
-            :stored-value="storedRecordValue(key)"
-            :effective-value="effectiveRecordValue(key)"
-            :path="appendPath(key)"
-            :editor-features="editorFeatures"
-            :depth="depth + 1"
-            :disabled="disabled"
-            :read-only="readOnly"
-            :before-record-mutation="beforeRecordMutation"
-            :node-actions="nodeActions"
-            :force-header="true"
-            :on-header-edit-submit="(rawKey: string) => renameRecordKey(key, rawKey)"
-            class="min-w-0 flex-1"
-            @update:model-value="onRecordValueUpdate(key, $event)"
-          />
-        </div>
-        <button
-          v-if="!interactionsDisabled"
-          class="mt-1 flex cursor-pointer items-center gap-1 rounded-sm border border-dashed border-border-default bg-transparent px-2 py-0.75 text-small text-text-muted hover:border-text-muted hover:text-text-primary"
-          @click="addRecordEntry"
-        >
-          <Plus :size="12" :stroke-width="2" /> 添加
-        </button>
-      </div>
-    </TreeNodeShell>
-  </div>
-
-  <div v-else-if="node.kind === 'union'" :class="nodeClasses">
-    <div class="flex flex-col items-stretch gap-1 py-1">
-      <div class="flex min-w-0 items-center justify-between gap-2">
-        <input
-          v-if="node.schema.discriminator && headerEditing"
-          v-model="headerEditDraft"
-          class="input-base h-7 min-w-0 flex-1 rounded-md px-2 font-mono text-small"
-          :placeholder="headerEditPlaceholder ?? '输入名称'"
-          :disabled="interactionsDisabled"
-          @blur="onHeaderEditBlur"
-          @keydown.enter.prevent="onHeaderEditEnter"
-        />
-        <span v-else class="text-small leading-[1.3] text-text-muted" :title="description">{{ label }}</span>
-        <div v-if="node.schema.discriminator" class="flex shrink-0 items-center gap-1">
-          <button
             v-for="action in mergedHeaderActions"
             :key="action.key"
             class="flex items-center rounded-sm bg-transparent p-1 text-text-subtle hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40"
@@ -1153,33 +1116,256 @@ function onUnionSelect(event: Event) {
             @click.stop="onHeaderActionClick(action)"
           >
             <component :is="actionIcon(action.icon)" :size="12" :stroke-width="2" />
-          <span v-if="action.label" class="ml-1">{{ action.label }}</span>
+            <span v-if="action.label" class="ml-1">{{ action.label }}</span>
+          </button>
+        </template>
+
+        <div data-drag-container class="ml-1.5 border-l border-border-default pl-4">
+          <div
+            v-for="(item, idx) in displayedItems"
+            :key="idx"
+            :data-drag-group="arrayDragGroup"
+            :data-drag-index="idx"
+            class="flex items-start gap-1 py-1 transition-[opacity,box-shadow]"
+            :class="arrayDropClasses(arrayDragGroup, idx)"
+          >
+            <button
+              v-if="!interactionsDisabled"
+              type="button"
+              title="拖动调整顺序"
+              aria-label="拖动调整顺序"
+              data-drag-handle
+              class="mt-1.5 flex shrink-0 touch-none items-center rounded p-0.5 text-text-muted enabled:cursor-grab enabled:hover:text-text-primary active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-35"
+              :disabled="displayedItems.length <= 1"
+              @pointerdown="startArrayDrag(arrayDragGroup, idx, $event)"
+            >
+              <GripVertical :size="12" />
+            </button>
+            <SchemaNode
+              :node="node.item"
+              :field-key="isComplexNode(node.item) ? undefined : `项目 ${idx + 1}`"
+              :header-meta="`#${idx + 1}`"
+              :header-actions="interactionsDisabled ? [] : [
+                { key: `array-up-${idx}`, icon: 'up', title: '上移', disabled: idx === 0, onClick: () => moveArrayItem(idx, -1) },
+                { key: `array-down-${idx}`, icon: 'down', title: '下移', disabled: idx === displayedItems.length - 1, onClick: () => moveArrayItem(idx, 1) },
+                { key: `array-copy-${idx}`, icon: 'copy', title: '复制', onClick: () => duplicateArrayItem(idx) },
+                { key: `array-remove-${idx}`, icon: 'trash', title: '删除', danger: true, onClick: () => removeArrayItem(idx) }
+              ]"
+              :header-label="isComplexNode(node.item) ? undefined : `项目 ${idx + 1}`"
+              :model-value="items[idx]"
+              :inherited="inheritedArrayItem(idx)"
+              :default-value="defaultArrayItem(idx)"
+              :stored-value="storedArrayItem(idx)"
+              :effective-value="effectiveArrayItem(idx)"
+              :path="appendPath(idx)"
+              :issues="issues?.length ? issuesByChild.children.get(String(idx)) : undefined"
+              :editor-features="editorFeatures"
+              :preserve-raw-number="preserveRawNumber"
+              :depth="depth + 1"
+              :disabled="disabled"
+              :read-only="readOnly"
+              :before-record-mutation="beforeRecordMutation"
+              :node-actions="nodeActions"
+              :force-header="!isComplexNode(node.item)"
+              class="min-w-0 flex-1"
+              @update:model-value="onArrayItemUpdate(idx, $event)"
+            />
+          </div>
+          <button
+            type="button"
+            v-if="!interactionsDisabled"
+            class="mt-1 flex cursor-pointer items-center gap-1 rounded-sm border border-dashed border-border-default bg-transparent px-2 py-0.75 text-small text-text-muted hover:border-text-muted hover:text-text-primary"
+            @click="addArrayItem"
+          >
+            <Plus :size="12" :stroke-width="2" /> 添加
           </button>
         </div>
+      </TreeNodeShell>
+    </template>
+
+    <template v-else-if="node.kind === 'record'">
+      <TreeNodeShell :button-id="inputId" :description-id="feedbackId" collapsible :expanded="open" :meta="headerMeta" :child-inset="false" @toggle="open = !open">
+        <template #label>
+          <template v-if="headerEditing">
+            <input
+              v-model="headerEditDraft"
+              class="input-base h-7 min-w-0 flex-1 rounded-md px-2 font-mono text-small"
+              :placeholder="headerEditPlaceholder ?? '输入名称'"
+              :disabled="interactionsDisabled"
+              autofocus
+              @blur="onHeaderEditBlur"
+              @keydown.enter.prevent="onHeaderEditEnter"
+              @click.stop
+            />
+          </template>
+          <span v-else :class="labelClasses" :title="description">
+            {{ label }}
+            <span v-if="currentPathDirty" class="editor-dirty-dot" aria-hidden="true"></span>
+          </span>
+        </template>
+        <template #actions>
+          <button
+            type="button"
+            v-for="action in mergedHeaderActions"
+            :key="action.key"
+            class="flex items-center rounded-sm bg-transparent p-1 text-text-subtle hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40"
+            :class="action.danger ? 'hover:text-danger' : ''"
+            :title="action.title"
+            :disabled="interactionsDisabled || action.disabled"
+            @click.stop="onHeaderActionClick(action)"
+          >
+            <component :is="actionIcon(action.icon)" :size="12" :stroke-width="2" />
+            <span v-if="action.label" class="ml-1">{{ action.label }}</span>
+          </button>
+        </template>
+
+        <div class="ml-1.5 border-l border-border-default pl-4">
+          <div v-for="[key] in recordEntries" :key="key" class="py-1">
+            <SchemaNode
+              :node="node.value"
+              :field-key="isComplexNode(node.value) ? undefined : key"
+              :header-label="key"
+              :header-editing="editingRecordKey === key"
+              :header-edit-value="key"
+              :header-edit-placeholder="'输入 key'"
+              :header-actions="interactionsDisabled ? [] : recordHeaderActions(key)"
+              :model-value="asObj(modelValue)[key]"
+              :inherited="inheritedRecordValue(key)"
+              :default-value="defaultRecordValue(key)"
+              :stored-value="storedRecordValue(key)"
+              :effective-value="effectiveRecordValue(key)"
+              :path="appendPath(key)"
+              :issues="issues?.length ? issuesByChild.children.get(key) : undefined"
+              :editor-features="editorFeatures"
+              :preserve-raw-number="preserveRawNumber"
+              :depth="depth + 1"
+              :disabled="disabled"
+              :read-only="readOnly"
+              :before-record-mutation="beforeRecordMutation"
+              :node-actions="nodeActions"
+              :force-header="true"
+              :on-header-edit-submit="(rawKey: string) => renameRecordKey(key, rawKey)"
+              class="min-w-0 flex-1"
+              @update:model-value="onRecordValueUpdate(key, $event)"
+            />
+          </div>
+          <button
+            type="button"
+            v-if="!interactionsDisabled"
+            class="mt-1 flex cursor-pointer items-center gap-1 rounded-sm border border-dashed border-border-default bg-transparent px-2 py-0.75 text-small text-text-muted hover:border-text-muted hover:text-text-primary"
+            @click="addRecordEntry"
+          >
+            <Plus :size="12" :stroke-width="2" /> 添加
+          </button>
+        </div>
+      </TreeNodeShell>
+    </template>
+
+    <template v-else-if="node.kind === 'union'">
+      <div class="flex flex-col items-stretch gap-1 py-1">
+        <div class="flex min-w-0 items-center justify-between gap-2">
+          <input
+            v-if="node.schema.discriminator && headerEditing"
+            v-model="headerEditDraft"
+            class="input-base h-7 min-w-0 flex-1 rounded-md px-2 font-mono text-small"
+            :placeholder="headerEditPlaceholder ?? '输入名称'"
+            :disabled="interactionsDisabled"
+            @blur="onHeaderEditBlur"
+            @keydown.enter.prevent="onHeaderEditEnter"
+          />
+          <label v-else :for="inputId" class="text-small leading-[1.3] text-text-muted" :title="description">{{ label }}</label>
+          <div v-if="node.schema.discriminator" class="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              v-for="action in mergedHeaderActions"
+              :key="action.key"
+              class="flex items-center rounded-sm bg-transparent p-1 text-text-subtle hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40"
+              :class="action.danger ? 'hover:text-danger' : ''"
+              :title="action.title"
+              :disabled="interactionsDisabled || action.disabled"
+              @click.stop="onHeaderActionClick(action)"
+            >
+              <component :is="actionIcon(action.icon)" :size="12" :stroke-width="2" />
+            <span v-if="action.label" class="ml-1">{{ action.label }}</span>
+            </button>
+          </div>
+        </div>
+        <select :id="inputId" :aria-invalid="errorId ? true : undefined" :aria-describedby="errorId" class="input-base min-h-6 max-w-60 px-1.5 py-0.5 text-small" :value="activeUnionIdx" :disabled="interactionsDisabled" @change="onUnionSelect">
+          <option v-for="(opt, idx) in unionOptions" :key="idx" :value="idx">
+            {{ getUnionOptionLabel(opt, idx) }}
+          </option>
+        </select>
       </div>
-      <select class="input-base min-h-6 max-w-60 px-1.5 py-0.5 text-small" :value="activeUnionIdx" :disabled="interactionsDisabled" @change="onUnionSelect">
-        <option v-for="(opt, idx) in unionOptions" :key="idx" :value="idx">
-          {{ getUnionOptionLabel(opt, idx) }}
-        </option>
-      </select>
+      <SchemaNode
+        v-if="activeUnionNode"
+        :key="node.schema.discriminator ? activeUnionIdx : undefined"
+        :node="activeUnionNode"
+        :model-value="modelValue"
+        :inherited="inherited"
+        :default-value="activeUnionDefaultValue"
+        :stored-value="storedValue"
+        :effective-value="effectiveValue"
+        :path="path"
+        :issues="unionBranchIssues"
+        :editor-features="editorFeatures"
+        :preserve-raw-number="preserveRawNumber"
+        :depth="depth + 1"
+        :disabled="disabled"
+        :read-only="readOnly"
+        :before-record-mutation="beforeRecordMutation"
+        :node-actions="nodeActions"
+        @update:model-value="onUnionValueUpdate"
+      />
+    </template>
+    <div v-if="toggleErrorId" :id="toggleErrorId" class="text-small text-danger">
+      <p v-for="(issue, index) in toggleIssues" :key="index">{{ issue.message }}</p>
     </div>
-    <SchemaNode
-      v-if="activeUnionNode"
-      :key="node.schema.discriminator ? activeUnionIdx : undefined"
-      :node="activeUnionNode"
-      :model-value="modelValue"
-      :inherited="inherited"
-      :default-value="activeUnionDefaultValue"
-      :stored-value="storedValue"
-      :effective-value="effectiveValue"
-      :path="path"
-      :editor-features="editorFeatures"
-      :depth="depth + 1"
-      :disabled="disabled"
-      :read-only="readOnly"
-      :before-record-mutation="beforeRecordMutation"
-            :node-actions="nodeActions"
-      @update:model-value="onUnionValueUpdate"
-    />
+    <div v-if="variantErrorId" :id="variantErrorId" class="text-small text-danger">
+      <p v-for="(issue, index) in variantIssues" :key="index">{{ issue.message }}</p>
+    </div>
+    <div v-if="feedbackId" :id="feedbackId" class="text-small text-danger">
+      <p v-for="(issue, index) in localIssues" :key="index">{{ issue.message }}</p>
+      <p v-if="collapsedErrors">{{ collapsedErrors }} 项错误</p>
+    </div>
   </div>
 </template>
+
+<style scoped>
+@layer components {
+  .editor-field-row {
+    border-radius: 6px;
+    padding-inline-start: 4px;
+  }
+
+  @media (hover: hover) {
+    .editor-field-row:hover {
+      background: var(--surface-hover);
+    }
+  }
+
+  .editor-node-layered-local {
+    position: relative;
+  }
+
+  .editor-node-layered-local::before {
+    content: "";
+    position: absolute;
+    top: 6px;
+    bottom: 6px;
+    left: -7px;
+    width: 2px;
+    border-radius: 1px;
+    background: var(--accent);
+    opacity: 0.72;
+  }
+
+  .editor-dirty-dot {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    flex-shrink: 0;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 78%, var(--text-on-accent) 22%);
+  }
+}
+</style>

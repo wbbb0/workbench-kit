@@ -311,3 +311,5 @@ onMounted(() => {
 ### 类型化输入
 
 SchemaMeta.format 支持 date/time/datetime-local/date-time/email/url/http-url；数值具有有限 min/max 时自动使用滑条+输入框，step 支持步长，control="number" 强制只用输入框。format="duration" 表示毫秒时长，timescale（ms/s/min/h/d，默认 ms）指定初始显示单位；切换单位不发出更新事件，编辑值转换为毫秒。preserveRawNumber 继续保留未完成输入，最终校验由宿主负责。
+
+树形编辑器 `SchemaNode` 接收可选的 `issues`（每项包含 `path` 和 `message`）与 `focusPath`。路径使用字段分段，数组下标可传数字或字符串。折叠分组显示错误数，定位请求展开目标所在分支并聚焦控件，隐藏字段的错误留在可见祖先。三种布局都支持 `preserveRawNumber`。树布局默认提交数值，分区和页面布局默认保留普通数值输入的原文。
