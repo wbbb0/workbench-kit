@@ -7,7 +7,7 @@ import {
   ref,
   watch,
 } from "vue";
-import { ArrowLeft } from "lucide-vue-next";
+import { ArrowLeft } from "@lucide/vue";
 import { mobilePageColumns } from "./runtime/pageColumns";
 import { usePageSurfaceMotion } from "./runtime/usePageMotion";
 import WorkbenchAreaScope from "./WorkbenchAreaScope.vue";

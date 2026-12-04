@@ -13,32 +13,24 @@ git submodule update --init --recursive
 
 ## Add Package Dependencies
 
-If the frontend package lives at `webui/`, add dependencies relative to that package:
+When the application manifest and `vendor/` share a directory, add the following to the application `package.json`. Run npm from that directory.
 
 ```json
 {
+  "private": true,
+  "workspaces": ["vendor/workbench-kit/packages/vue-workbench"],
   "dependencies": {
-    "@workbench-kit/vue": "file:../vendor/workbench-kit/packages/vue"
-  }
-}
-```
-
-Then install from the application root:
-
-```bash
-npm --prefix webui install
-```
-
-The consuming app must also install the peer dependencies:
-
-```json
-{
-  "dependencies": {
-    "lucide-vue-next": "^1.0.0",
+    "@workbench-kit/vue": "file:vendor/workbench-kit/packages/vue",
+    "@workbench-kit/schema": "file:vendor/workbench-kit/packages/schema",
+    "@lucide/vue": "^1.87.0",
     "vue": "^3.5.0"
   }
 }
 ```
+
+The aggregate entry imports source from the sibling workbench, resource-editor and file-workspace packages. The workspace links the workbench package by name and installs its runtime dependencies (`virtua`, `markdown-it`, and `highlight.js`) and Markdown types. The local schema package satisfies the aggregate entry’s schema peer. Keep the submodule’s `packages/` tree together.
+
+Run `npm install` to create the application's lockfile. On subsequent clean checkouts, initialize the submodule and run `npm ci` at the application root. For a frontend in `webui/`, place the submodule under `webui/vendor/` to keep the same manifest and source layout.
 
 ## Styles And Themes
 

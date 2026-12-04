@@ -6,23 +6,21 @@
 
 ## 依赖
 
-业务项目需要提供 peer dependencies：
-
-```bash
-npm install vue lucide-vue-next @workbench-kit/vue-workbench
-```
-
-推荐通过 `workbench-kit` submodule 和 `file:` 依赖使用：
+在应用根目录初始化 `vendor/workbench-kit` 子模块，再将以下内容合并到应用的 `package.json`。
 
 ```json
 {
+  "private": true,
+  "workspaces": ["vendor/workbench-kit/packages/vue-workbench"],
   "dependencies": {
-    "@workbench-kit/vue-file-workspace": "file:../vendor/workbench-kit/packages/vue-file-workspace"
+    "@workbench-kit/vue-file-workspace": "file:vendor/workbench-kit/packages/vue-file-workspace",
+    "@lucide/vue": "^1.87.0",
+    "vue": "^3.5.0"
   }
 }
 ```
 
-完整接入方式见仓库根目录的 `docs/usage.md`。
+从应用根目录运行 `npm install` 并保存锁文件。工作区会链接本地 `@workbench-kit/vue-workbench` 并安装其运行时依赖。后续检出使用 `npm ci`。聚合入口接入方式见 [Usage](../../docs/usage.md)。
 
 ## 样式和 Tailwind source
 
@@ -31,7 +29,6 @@ npm install vue lucide-vue-next @workbench-kit/vue-workbench
 ```css
 @import "@workbench-kit/vue-workbench/theme/midnight.css";
 @import "tailwindcss";
-@import "tailwindcss-safe-area";
 @import "@workbench-kit/vue-workbench/style.css";
 ```
 

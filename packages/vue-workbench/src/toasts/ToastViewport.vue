@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { AlertCircle, AlertTriangle, CheckCircle2, Info } from "lucide-vue-next";
+import { AlertCircle, AlertTriangle, CheckCircle2, Info } from "@lucide/vue";
 import { WORKBENCH_RUNTIME_LAYERS } from "../runtime/layers.js";
 import type { ToastItem } from "./toastService.js";
 import { useWorkbenchToasts } from "./useWorkbenchToasts";

@@ -7,7 +7,7 @@ import {
   ref,
   watch,
 } from "vue";
-import { X, Maximize2, Minimize2 } from "lucide-vue-next";
+import { X, Maximize2, Minimize2 } from "@lucide/vue";
 import {
   canStartPointerDrag,
   usePointerDrag,

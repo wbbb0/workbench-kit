@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Component } from "vue";
-import { ChevronRight, ExternalLink, Info } from "lucide-vue-next";
+import { ChevronRight, ExternalLink, Info } from "@lucide/vue";
 import WorkbenchIconButton from "../primitives/WorkbenchIconButton.vue";
 import type { MessageLabels } from "./labels";
 defineProps<{

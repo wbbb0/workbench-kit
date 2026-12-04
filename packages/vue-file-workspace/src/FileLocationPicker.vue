@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { WorkbenchButton } from "@workbench-kit/vue-workbench";
-import { Folder } from "lucide-vue-next";
+import { Folder } from "@lucide/vue";
 import type { FileLocation, FileLocationRoot, FileDirectoryEntry, FileLocationClient } from "./operations.js";
 const props = withDefaults(defineProps<{ roots: FileLocationRoot[]; client: FileLocationClient; modelValue?: FileLocation | null; disabled?: boolean; selectLabel?: string; showSelectButton?: boolean; targetDisabledReason?: (location: FileLocation) => string | undefined }>(), { selectLabel: "选择此位置", showSelectButton: true });
 const emit = defineEmits<{ "update:modelValue": [location: FileLocation | null]; select: [location: FileLocation] }>();

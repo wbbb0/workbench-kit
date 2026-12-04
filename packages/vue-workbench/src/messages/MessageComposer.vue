@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onActivated, nextTick } from "vue";
-import { Paperclip, Send } from "lucide-vue-next";
+import { Paperclip, Send } from "@lucide/vue";
 import WorkbenchButton from "../primitives/WorkbenchButton.vue";
 import WorkbenchIconButton from "../primitives/WorkbenchIconButton.vue";
 import { resolveMessageLabels, type MessageLabels } from "./labels";

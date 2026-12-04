@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { ChevronRight, ChevronDown, Folder, FolderOpen } from "lucide-vue-next";
+import { ChevronRight, ChevronDown, Folder, FolderOpen } from "@lucide/vue";
 import { useDefaultWorkbenchSelectionNavigation } from "../runtime/workbenchAreaContext.js";
 
 const props = withDefaults(defineProps<{

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { FileText, Image as ImageIcon, File, Folder, FolderOpen, ChevronDown, ChevronRight } from "lucide-vue-next";
+import { FileText, Image as ImageIcon, File, Folder, FolderOpen, ChevronDown, ChevronRight } from "@lucide/vue";
 import { TreeNodeShell } from "@workbench-kit/vue-workbench";
 import type { LocalFileItem } from "./types";
 

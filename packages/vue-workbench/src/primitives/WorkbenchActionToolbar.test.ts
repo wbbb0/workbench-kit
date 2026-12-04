@@ -1,7 +1,7 @@
 import { h } from "vue";
 import { mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
-import { ArrowLeft } from "lucide-vue-next";
+import { ArrowLeft } from "@lucide/vue";
 import WorkbenchPageRoot from "../layouts/WorkbenchPageRoot.vue";
 import WorkbenchActionToolbar from "./WorkbenchActionToolbar.vue";
 describe("WorkbenchActionToolbar",()=>{

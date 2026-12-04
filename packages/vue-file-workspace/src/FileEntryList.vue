@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
-import { File, Folder, MoreHorizontal, ArrowDown, ArrowUp } from "lucide-vue-next";
+import { File, Folder, MoreHorizontal, ArrowDown, ArrowUp } from "@lucide/vue";
 import { WorkbenchButton, usePointerDrag, useCollectionSelection, useMarqueeSelection } from "@workbench-kit/vue-workbench";
 import { FILE_WORKSPACE_DRAG_TYPE } from "./composables/useFileDrop.js";
 import type { FileWorkspaceEntry } from "./operations.js";

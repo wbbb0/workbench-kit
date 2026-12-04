@@ -34,7 +34,7 @@ import {
   GripVertical,
   Check,
   X,
-} from "lucide-vue-next";
+} from "@lucide/vue";
 import {
   WorkbenchBreadcrumbs,
   WorkbenchButton,

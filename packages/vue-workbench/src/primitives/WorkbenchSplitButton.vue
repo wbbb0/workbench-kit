@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronDown } from "lucide-vue-next";
+import { ChevronDown } from "@lucide/vue";
 import { computed, ref, type Component } from "vue";
 import { useMenuRuntime } from "../menu/useMenuRuntime.js";
 import WorkbenchButton from "./WorkbenchButton.vue";

@@ -5,7 +5,7 @@ import {
   cloneValueWithoutSecrets,
   ownProperty,
 } from "@workbench-kit/schema";
-import { GripVertical } from "lucide-vue-next";
+import { GripVertical } from "@lucide/vue";
 import { WorkbenchButton } from "@workbench-kit/vue-workbench";
 import SchemaField from "./SchemaField.vue";
 import SchemaSecretInput from "./SchemaSecretInput.vue";

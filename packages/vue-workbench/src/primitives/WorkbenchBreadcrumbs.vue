@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
-import { Ellipsis } from "lucide-vue-next";
+import { Ellipsis } from "@lucide/vue";
 import { useWorkbenchControllerContext } from "../runtime/workbenchController.js";
 import { useMenuRuntime } from "../menu/useMenuRuntime.js";
 import type { WorkbenchBreadcrumbItem } from "./breadcrumbTypes";

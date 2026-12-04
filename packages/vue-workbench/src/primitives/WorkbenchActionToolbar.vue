@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
-import { Ellipsis } from "lucide-vue-next";
+import { Ellipsis } from "@lucide/vue";
 import { useMenuRuntime } from "../menu/useMenuRuntime.js";
 import WorkbenchButton from "./WorkbenchButton.vue";
 import { fitToolbarActions, type WorkbenchToolbarAction } from "./actionToolbarTypes.js";

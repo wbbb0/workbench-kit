@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, useId } from "vue";
-import { ChevronDown, Plus, X } from "lucide-vue-next";
+import { ChevronDown, Plus, X } from "@lucide/vue";
 import { useWorkbenchControllerContext } from "../runtime/workbenchController.js";
 import { useMenuRuntime } from "../menu/useMenuRuntime.js";
 import type { MenuNode } from "../menu/types.js";

@@ -12,7 +12,7 @@ import {
   resolveObjectVariantKey,
   resolveObjectVariantMeta,
 } from "@workbench-kit/schema";
-import { Plus, Trash2, ArrowUp, ArrowDown, Pencil, Check, Undo2, Copy, Play, GripVertical } from "lucide-vue-next";
+import { Plus, Trash2, ArrowUp, ArrowDown, Pencil, Check, Undo2, Copy, Play, GripVertical } from "@lucide/vue";
 import { projectSchemaVariant } from "../schemaVariant";
 import SchemaField from "./SchemaField.vue";
 import GroupedOptionPicker from "./GroupedOptionPicker.vue";

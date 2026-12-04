@@ -6,23 +6,20 @@ Vue 3 工作台外壳包，提供桌面/移动端布局、导航、菜单、toas
 
 ## 依赖
 
-业务项目需要提供 peer dependencies：
-
-```bash
-npm install vue lucide-vue-next
-```
-
-推荐通过 `workbench-kit` submodule 和 `file:` 依赖使用：
+在应用根目录初始化 `vendor/workbench-kit` 子模块，再将以下内容合并到应用的 `package.json`。
 
 ```json
 {
+  "private": true,
+  "workspaces": ["vendor/workbench-kit/packages/vue-workbench"],
   "dependencies": {
-    "@workbench-kit/vue-workbench": "file:../vendor/workbench-kit/packages/vue-workbench"
+    "@lucide/vue": "^1.87.0",
+    "vue": "^3.5.0"
   }
 }
 ```
 
-完整接入方式见仓库根目录的 `docs/usage.md`。
+从应用根目录运行 `npm install` 并保存锁文件。工作区会链接本地 `@workbench-kit/vue-workbench` 并安装其运行时依赖。后续检出使用 `npm ci`。聚合入口接入方式见 [Usage](../../docs/usage.md)。
 
 ## 导航位置
 
@@ -37,7 +34,6 @@ npm install vue lucide-vue-next
 ```css
 @import "@workbench-kit/vue-workbench/theme/neutral.css";
 @import "tailwindcss";
-@import "tailwindcss-safe-area";
 @import "@workbench-kit/vue-workbench/style.css";
 ```
 
@@ -158,7 +154,7 @@ import {
 <script setup lang="ts">
 import { computed } from "vue";
 import { useRouter } from "vue-router";
-import { MessageSquare } from "lucide-vue-next";
+import { MessageSquare } from "@lucide/vue";
 import { WorkbenchRoot, defineWorkbenchView } from "@workbench-kit/vue-workbench";
 import SessionsListPane from "./sections/sessions/SessionsListPane.vue";
 import SessionsMainPane from "./sections/sessions/SessionsMainPane.vue";

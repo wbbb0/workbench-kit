@@ -12,7 +12,7 @@ import { Virtualizer, type VirtualizerHandle } from "virtua/vue";
 import { timelineChange } from "./timelineChange";
 import { useMessageViewport } from "./useMessageViewport";
 import WorkbenchButton from "../primitives/WorkbenchButton.vue";
-import { Info } from "lucide-vue-next";
+import { Info } from "@lucide/vue";
 import WorkbenchIconButton from "../primitives/WorkbenchIconButton.vue";
 import MessageRecordHeader from "./MessageRecordHeader.vue";
 import MessageContent from "./MessageContent.vue";

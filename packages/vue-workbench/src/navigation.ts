@@ -6,7 +6,7 @@ export type WorkbenchNavItem = {
   id: string;
   /** 鼠标悬浮和辅助技术使用的标题。 */
   title: string;
-  /** lucide-vue-next 或业务自定义图标组件。 */
+  /** @lucide/vue 或业务自定义图标组件。 */
   icon: Component;
   /** 桌面按 primary/bottom 分区；移动按 primary → bottom 排列，组内保留输入顺序。 */
   placement: "primary" | "bottom";

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive } from "vue";
 import type { MessagePart } from "./types";
-import { File, Folder } from "lucide-vue-next";
+import { File, Folder } from "@lucide/vue";
 import { useMarkdownRenderer } from "./useMarkdownRenderer";
 import { resolveMessageLabels, type MessageLabels } from "./labels";
 const props = defineProps<{
