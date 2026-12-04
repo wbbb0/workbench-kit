@@ -34,6 +34,9 @@ Run `npm install` to create the application's lockfile. On subsequent clean chec
 
 ## Styles And Themes
 
+The kit declares its CSS layer order in both its global styles and its layered component styles. Nuxt SSR consumers can use the CSS imports below without adding a layer declaration to their app head.
+
+
 Import one built-in theme palette first, then Tailwind CSS and the aggregate workbench stylesheet:
 
 ```css

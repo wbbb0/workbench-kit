@@ -1,4 +1,4 @@
-@layer workbench-base, workbench-theme;
+@import "./layer-order.css";
 
 @theme inline {
   --color-surface-app: var(--surface-app);

@@ -1,0 +1,2 @@
+/* A component stylesheet can be inlined before the global stylesheet during SSR. */
+@layer properties, workbench-base, workbench-theme, theme, base, components, utilities;

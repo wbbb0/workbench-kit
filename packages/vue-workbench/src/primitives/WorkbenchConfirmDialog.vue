@@ -8,6 +8,7 @@ const props = withDefaults(defineProps<{
   message?: string;
   confirmText?: string;
   cancelText?: string;
+  closeOnBackdrop?: boolean;
   acceptKeyboardConfirm?: boolean;
   autoConfirmAfterMs?: number;
   confirmVariant?: "primary" | "danger";
@@ -16,6 +17,7 @@ const props = withDefaults(defineProps<{
   message: "",
   confirmText: "Confirm",
   cancelText: "Cancel",
+  closeOnBackdrop: true,
   acceptKeyboardConfirm: true,
   autoConfirmAfterMs: 0,
   confirmVariant: "primary"
@@ -91,6 +93,7 @@ onBeforeUnmount(clearTimer);
 <template>
   <WorkbenchDialog
     :accept-keyboard-confirm="acceptKeyboardConfirm"
+    :close-on-backdrop="closeOnBackdrop"
     :model-value="modelValue"
     size="md"
     :title="title"

@@ -1331,6 +1331,8 @@ function onUnionSelect(event: Event) {
 </template>
 
 <style scoped>
+@import "../../../vue-workbench/src/layer-order.css";
+
 @layer components {
   .editor-field-row {
     border-radius: 6px;
