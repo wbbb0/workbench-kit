@@ -1,9 +1,19 @@
-import { computed, type Ref } from "vue";
+import { computed, provide, shallowRef, type InjectionKey, type ShallowRef, type Ref } from "vue";
 import type { SettingsSnapshotBase } from "@workbench-kit/schema";
 import type {
   MergedDraftDifference,
   SettingsDraftStateData,
 } from "./settingsDraftState.js";
+
+/** 让同一设置页的工具栏感知尚未失焦的输入，提交前可同步写入草稿。 */
+export const pendingSettingInput: InjectionKey<ShallowRef<(() => void) | undefined>> =
+  Symbol("pendingSettingInput");
+
+export function providePendingSettingInput() {
+  const pending = shallowRef<() => void>();
+  provide(pendingSettingInput, pending);
+  return pending;
+}
 
 export interface DraftActionsSource<
   TSnapshot extends SettingsSnapshotBase = SettingsSnapshotBase,
@@ -17,12 +27,13 @@ export interface DraftActionsSource<
 /** 统一推导设置工作栏的状态文本、问题标记、差异数量与按钮禁用态。 */
 export function useSettingsDraftActions<
   TSnapshot extends SettingsSnapshotBase = SettingsSnapshotBase,
->(state: DraftActionsSource<TSnapshot>) {
+>(state: DraftActionsSource<TSnapshot>, pending?: Ref<(() => void) | undefined>) {
+  const dirty = computed(() => !!pending?.value || state.dirty.value);
   const snapshot = computed(() => state.data.snapshot);
   const differences = computed(() => state.mergedDifferences.value);
   const differenceCount = computed(() => differences.value.length);
   const hasDraftOrDirty = computed(
-    () => state.dirty.value || !!snapshot.value?.draft,
+    () => dirty.value || !!snapshot.value?.draft,
   );
   const hasProblem = computed(
     () =>
@@ -44,7 +55,7 @@ export function useSettingsDraftActions<
             ? "保存结果待核对"
             : snapshot.value?.issues.length
               ? "配置未通过校验，点击查看"
-              : state.dirty.value
+              : dirty.value
                 ? state.data.saving
                   ? "正在同步草稿"
                   : "有未保存输入"

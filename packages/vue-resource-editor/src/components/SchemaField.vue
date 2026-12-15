@@ -3,12 +3,13 @@
  * Renders a single leaf field based on schema kind.
  * Emits "update" with the new value whenever the user changes the input.
  */
-import { computed } from "vue";
+import { computed, useId } from "vue";
 import SchemaNumberInput from "./SchemaNumberInput.vue";
 import SchemaSecretInput from "./SchemaSecretInput.vue";
 import type { SchemaMeta } from "../types";
 import { useResourceEditorOptions } from "../resourceEditorClient";
 
+const suggestionId = useId();
 const props = defineProps<{
   errorId?: string;
   labelId?: string;
@@ -290,6 +291,30 @@ const readOnlyMultiline = computed(() => {
     :preserve-raw-number="preserveRawNumber"
     @update:model-value="emit('update:modelValue', $event)"
   />
+
+  <template v-else-if="schema.kind === 'string' && schema.suggestions?.length">
+    <input
+      :id="inputId"
+      :list="suggestionId"
+      :aria-invalid="errorId ? true : undefined"
+      :aria-describedby="errorId"
+      :aria-labelledby="labelId"
+      class="input-base h-7 w-full max-w-60 px-2"
+      :value="displayedValue ?? ''"
+      :placeholder="defaultPresentation === 'placeholder' ? placeholder : undefined"
+      :disabled="disabled"
+      autocomplete="off"
+      @input="onInput"
+    />
+    <datalist :id="suggestionId">
+      <option
+        v-for="item in schema.suggestions"
+        :key="typeof item === 'string' ? item : item.value"
+        :value="typeof item === 'string' ? item : item.value"
+        :label="typeof item === 'string' ? undefined : item.label"
+      />
+    </datalist>
+  </template>
 
   <!-- string with dynamicRef — dropdown populated from API -->
   <template v-else-if="schema.kind === 'string' && schema.dynamicRef">

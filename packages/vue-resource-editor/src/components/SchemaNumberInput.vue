@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
+import { pendingSettingInput } from "../settingsDraftActions";
 import { resolveNumberScale } from "@workbench-kit/schema";
 import type { SchemaMeta } from "../types";
 const props = defineProps<{
@@ -54,14 +55,44 @@ const rangeValue = computed(() => {
   );
   return Number.isFinite(candidate) ? candidate : props.schema.min;
 });
+const pending = inject(pendingSettingInput, undefined);
+const editing = ref<string>();
+onBeforeUnmount(cancel);
+function cancel() {
+  editing.value = undefined;
+  if (pending?.value === commit) pending.value = undefined;
+}
+watch(() => props.inputId, cancel);
 function input(event: Event) {
   const raw = (event.target as HTMLInputElement).value;
+  if (!props.schema.commitOnBlur) return publish(raw);
+  editing.value = raw;
+  if (pending) pending.value = commit;
+}
+function commit() {
+  const raw = editing.value;
+  if (raw === undefined) return;
+  cancel();
+  publish(raw);
+}
+function onKey(event: KeyboardEvent) {
+  if (!props.schema.commitOnBlur || event.isComposing) return;
+  if (event.key === "Escape" && editing.value !== undefined) {
+    event.preventDefault();
+    event.stopPropagation();
+    cancel();
+  } else if (event.key === "Enter") {
+    event.preventDefault();
+    commit();
+  }
+}
+function publish(raw: string) {
   if (!raw.trim()) {
     emit("update:modelValue", props.preserveRawNumber ? "" : null);
     return;
   }
   const parsed = Number(raw);
-  if (scaleSpec.value && Number.isFinite(parsed))
+  if ((scaleSpec.value || props.schema.commitOnBlur) && Number.isFinite(parsed * scale.value))
     emit("update:modelValue", parsed * scale.value);
   else if (props.preserveRawNumber) emit("update:modelValue", raw);
   else emit("update:modelValue", Number.isFinite(parsed) ? parsed : null);
@@ -90,17 +121,19 @@ function input(event: Event) {
       :id="inputId"
       :aria-invalid="errorId ? true : undefined"
       :aria-describedby="errorId"
-      :type="preserveRawNumber ? 'text' : 'number'"
+      :type="schema.commitOnBlur || preserveRawNumber ? 'text' : 'number'"
       inputmode="decimal"
       class="input-base h-7 min-w-0 flex-1 px-1.5 py-0.5"
       :class="bounded || scaleSpec ? 'w-20' : 'w-32'"
-      :value="display"
+      :value="editing ?? display"
       :placeholder="hint"
       :min="schema.min === undefined ? undefined : schema.min / scale"
       :max="schema.max === undefined ? undefined : schema.max / scale"
       :step="step"
       :disabled="disabled"
       @input="input"
+      @blur="commit"
+      @keydown="onKey"
     />
     <select
       v-if="scaleSpec"

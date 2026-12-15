@@ -97,3 +97,36 @@ it.each(["date", "time", "datetime-local", "email", "url"])(
     w.unmount();
   },
 );
+
+it("失焦提交保留小数输入，支持取消、回车、非法文本及清空", async () => {
+  const w = mount(SchemaNumberInput, { props: {
+    schema: { ...number, commitOnBlur: true }, modelValue: 1, preserveRawNumber: true,
+  }});
+  const input = w.get('input[inputmode="decimal"]');
+  await input.setValue("0.");
+  expect(w.emitted("update:modelValue")).toBeUndefined();
+  await input.trigger("keydown", { key: "Escape" });
+  expect((input.element as HTMLInputElement).value).toBe("1");
+  await input.setValue("0.000001");
+  await input.trigger("keydown", { key: "Enter" });
+  await input.trigger("blur");
+  await input.setValue("1e");
+  await input.trigger("blur");
+  await input.setValue("");
+  await input.trigger("blur");
+  expect(w.emitted("update:modelValue")).toEqual([[0.000001], ["1e"], [""]]);
+  w.unmount();
+});
+
+it("按编辑时单位提交，不截断非整数", async () => {
+  const w = mount(SchemaNumberInput, { props: {
+    schema: { ...number, commitOnBlur: true, integer: true, format: "duration", timescale: "s" },
+    modelValue: 1, preserveRawNumber: true,
+  }});
+  const input = w.get('input[inputmode="decimal"]');
+  await input.setValue("0.0015");
+  await input.trigger("blur");
+  await w.get("select").setValue("60000");
+  expect(w.emitted("update:modelValue")).toEqual([[1.5]]);
+  w.unmount();
+});

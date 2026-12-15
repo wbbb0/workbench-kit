@@ -64,6 +64,10 @@ export interface SchemaMeta extends ActivationPolicy {
   /** string 格式控制原生输入类型；未知格式仍用普通文本。 */
   format?: string;
   step?: number;
+  /** 数值输入框保留编辑文本，在失焦或按 Enter 时提交。 */
+  commitOnBlur?: boolean;
+  /** 开放字符串的推荐值，不限制手动输入。 */
+  suggestions?: readonly (string | { value: string; label: string })[];
   /** format=duration 的默认显示单位；数值存储为毫秒，缺省显示毫秒。 */
   timescale?: DurationTimescale;
   /** format=byteSize 的默认显示单位；数值存储为字节，缺省显示 B。 */
