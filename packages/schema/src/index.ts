@@ -97,3 +97,5 @@ export {
   type TypedSchema,
   type VariantDefinition,
 } from "./builder.js";
+
+export { exportSchemaForLLM, type LLMSchemaOptions } from "./llm.js";
