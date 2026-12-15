@@ -1,7 +1,8 @@
 <script setup lang="ts" generic="TRow">
-import { computed } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { ArrowDown, ArrowDownUp, ArrowUp } from "@lucide/vue";
 import WorkbenchEmptyState from "./WorkbenchEmptyState.vue";
-import type { WorkbenchDataTableColumn } from "./dataTableTypes";
+import type { WorkbenchDataTableColumn, WorkbenchDataTableSort } from "./dataTableTypes";
 
 const props = withDefaults(defineProps<{
   rows: readonly TRow[];
@@ -10,20 +11,32 @@ const props = withDefaults(defineProps<{
   selectedRowKey?: string | number | null;
   stacked?: boolean;
   emptyMessage?: string;
+  sort?: WorkbenchDataTableSort | null;
+  narrowBreakpoint?: number;
 }>(), {
   getRowKey: undefined,
   selectedRowKey: null,
   stacked: false,
-  emptyMessage: "暂无数据"
+  emptyMessage: "暂无数据",
+  sort: null,
+  narrowBreakpoint: 600
 });
 
 const emit = defineEmits<{
   "select-row": [row: TRow];
+  "update:sort": [sort: WorkbenchDataTableSort];
 }>();
 
+const root = ref<HTMLElement | null>(null);
+const width = ref(Number.POSITIVE_INFINITY);
+let observer: ResizeObserver | undefined;
+const visibleColumns = computed(() => width.value < props.narrowBreakpoint
+  ? props.columns.filter((column) => !column.hideWhenNarrow)
+  : props.columns);
+
 const gridStyle = computed(() => ({
-  gridTemplateColumns: props.columns.length
-    ? `1rem ${props.columns.map((column) => column.width || "minmax(8rem, 1fr)").join(" ")} 1rem`
+  gridTemplateColumns: visibleColumns.value.length
+    ? `1rem ${visibleColumns.value.map((column) => column.width || "minmax(8rem, 1fr)").join(" ")} 1rem`
     : "1rem minmax(7rem, 1fr) 1rem"
 }));
 
@@ -44,13 +57,32 @@ function cellClass(row: TRow, column: WorkbenchDataTableColumn<TRow>) {
 function cellGridStyle(index: number) {
   return { gridColumn: String(index + 2) };
 }
+
+function sortDirection(key: string) {
+  if (props.sort?.key === key) return props.sort.direction;
+}
+
+function changeSort(key: string) {
+  emit("update:sort", { key, direction: sortDirection(key) === "desc" ? "asc" : "desc" });
+}
+
+onMounted(() => {
+  const element = root.value;
+  if (!element || typeof ResizeObserver === "undefined") return;
+  width.value = element.clientWidth;
+  observer = new ResizeObserver(() => { width.value = element.clientWidth; });
+  observer.observe(element);
+});
+
+onBeforeUnmount(() => observer?.disconnect());
 </script>
 
 <template>
   <div
+    ref="root"
     class="scrollbar-thin min-h-0 flex-1 overflow-auto"
     role="table"
-    :aria-colcount="columns.length"
+    :aria-colcount="visibleColumns.length"
     :aria-rowcount="rows.length + (stacked ? 0 : 1)"
   >
     <div
@@ -59,20 +91,35 @@ function cellGridStyle(index: number) {
       :style="stacked ? undefined : gridStyle"
     >
       <div
-        v-if="!stacked && columns.length"
+        v-if="!stacked && visibleColumns.length"
         class="workbench-data-table__header grid border-b border-border-default bg-surface-muted font-mono text-small text-text-subtle"
         role="row"
         :style="subgridStyle"
       >
         <div
-          v-for="(column, columnIndex) in columns"
+          v-for="(column, columnIndex) in visibleColumns"
           :key="column.key"
           class="workbench-data-table__cell min-w-0 truncate py-2"
           :class="[column.class, column.headerClass]"
           :style="cellGridStyle(columnIndex)"
           role="columnheader"
+          :aria-sort="sortDirection(column.key) === 'asc' ? 'ascending' : sortDirection(column.key) === 'desc' ? 'descending' : undefined"
         >
-          {{ column.title || column.key }}
+          <button
+            v-if="column.sortable"
+            type="button"
+            class="inline-flex max-w-full items-center gap-1 rounded align-middle hover:text-text-primary focus-visible:outline-solid focus-visible:outline-accent"
+            @click="changeSort(column.key)"
+          >
+            <span class="truncate">{{ column.title || column.key }}</span>
+            <component
+              :is="sortDirection(column.key) === 'asc' ? ArrowUp : sortDirection(column.key) === 'desc' ? ArrowDown : ArrowDownUp"
+              :size="12"
+              class="shrink-0"
+              aria-hidden="true"
+            />
+          </button>
+          <template v-else>{{ column.title || column.key }}</template>
         </div>
       </div>
 
@@ -89,11 +136,11 @@ function cellGridStyle(index: number) {
         tabindex="0"
         :aria-selected="selectedRowKey !== null ? rowKey(row, index) === selectedRowKey : undefined"
         @click="emit('select-row', row)"
-        @keydown.enter.prevent="emit('select-row', row)"
-        @keydown.space.prevent="emit('select-row', row)"
+        @keydown.enter.self.prevent="emit('select-row', row)"
+        @keydown.space.self.prevent="emit('select-row', row)"
       >
         <div
-          v-for="(column, columnIndex) in columns"
+          v-for="(column, columnIndex) in visibleColumns"
           :key="column.key"
           class="workbench-data-table__cell min-w-0 truncate"
           :class="[stacked ? undefined : 'py-2', cellClass(row, column)]"

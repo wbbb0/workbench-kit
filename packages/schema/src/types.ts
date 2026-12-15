@@ -66,6 +66,8 @@ export interface SchemaMeta extends ActivationPolicy {
   step?: number;
   /** 数值输入框保留编辑文本，在失焦或按 Enter 时提交。 */
   commitOnBlur?: boolean;
+  /** 数值之外的非空、非数值字符串选项，切回数值时清空字段。 */
+  numberAlternatives?: readonly { value: string; label: string }[];
   /** 开放字符串的推荐值，不限制手动输入。 */
   suggestions?: readonly (string | { value: string; label: string })[];
   /** format=duration 的默认显示单位；数值存储为毫秒，缺省显示毫秒。 */

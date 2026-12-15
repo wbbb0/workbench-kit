@@ -5,4 +5,11 @@ export type WorkbenchDataTableColumn<TRow = unknown> = {
   class?: string;
   headerClass?: string;
   cellClass?: string | ((row: TRow, column: WorkbenchDataTableColumn<TRow>) => string);
+  sortable?: boolean;
+  hideWhenNarrow?: boolean;
+};
+
+export type WorkbenchDataTableSort = {
+  key: string;
+  direction: "asc" | "desc";
 };

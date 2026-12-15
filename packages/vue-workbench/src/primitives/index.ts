@@ -1,8 +1,15 @@
+export { default as WorkbenchPinnedNotice } from "./WorkbenchPinnedNotice.vue";
+export type { WorkbenchNoticeLevel } from "../noticePresentation.js";
 export { default as WorkbenchAreaHeader } from "./WorkbenchAreaHeader.vue";
 export { default as WorkbenchBreadcrumbs } from "./WorkbenchBreadcrumbs.vue";
 export type { WorkbenchBreadcrumbItem } from "./breadcrumbTypes.js";
 export { default as WorkbenchCard } from "./WorkbenchCard.vue";
+export { default as WorkbenchChart } from "./WorkbenchChart.vue";
+export type { WorkbenchChartKind, WorkbenchChartPoint, WorkbenchChartSeries, WorkbenchChartValueFormat } from "./chartTypes.js";
+export { default as WorkbenchCursorPager } from "./WorkbenchCursorPager.vue";
 export { default as WorkbenchDataTable } from "./WorkbenchDataTable.vue";
+export { default as WorkbenchDateRange } from "./WorkbenchDateRange.vue";
+export type { WorkbenchDateRangePreset, WorkbenchDateRangeValue } from "./dateRangeTypes.js";
 export { default as WorkbenchDialog } from "./WorkbenchDialog.vue";
 export { default as WorkbenchDisclosure } from "./WorkbenchDisclosure.vue";
 export { default as WorkbenchEmptyState } from "./WorkbenchEmptyState.vue";
@@ -18,6 +25,9 @@ export type { WorkbenchButtonAction, WorkbenchButtonColors, WorkbenchButtonVaria
 export { default as WorkbenchIconButton } from "./WorkbenchIconButton.vue";
 export { default as WorkbenchKeyValueDetails } from "./WorkbenchKeyValueDetails.vue";
 export { default as WorkbenchListItem } from "./WorkbenchListItem.vue";
+export { default as WorkbenchMetric } from "./WorkbenchMetric.vue";
+export type { WorkbenchMetricTone } from "./metricTypes.js";
+export { default as WorkbenchValueBar } from "./WorkbenchValueBar.vue";
 export { default as WorkbenchSidebarListPane } from "./WorkbenchSidebarListPane.vue";
 export type {
   WorkbenchSidebarListConfig,
@@ -42,7 +52,7 @@ export type {
 export { default as PagedListPane } from "./PagedListPane.vue";
 export { default as ResizableDisclosureStack } from "./ResizableDisclosureStack.vue";
 export type { ResizableDisclosureLayout, ResizableDisclosureSection } from "./disclosureStackTypes.js";
-export type { WorkbenchDataTableColumn } from "./dataTableTypes.js";
+export type { WorkbenchDataTableColumn, WorkbenchDataTableSort } from "./dataTableTypes.js";
 
 export { default as WorkbenchActionToolbar } from "./WorkbenchActionToolbar.vue";
 export type { WorkbenchToolbarAction } from "./actionToolbarTypes.js";

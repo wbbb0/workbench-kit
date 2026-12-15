@@ -57,6 +57,8 @@ export {
   isObjectToggleActive,
   isPlainObject,
   ownProperty,
+  listNumberAlternatives,
+  resolveNumberAlternative,
   resolveObjectFields,
   resolveObjectVariant,
   resolveObjectVariantKey,

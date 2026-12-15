@@ -1,9 +1,10 @@
 import { ref } from "vue";
+import type { WorkbenchNoticeLevel } from "../noticePresentation.js";
 
 /** Toast 队列中的一条消息。 */
 export interface ToastItem {
   id: number;
-  type: "success" | "warning" | "error" | "info";
+  type: WorkbenchNoticeLevel;
   message: string;
 }
 

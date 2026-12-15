@@ -1,4 +1,4 @@
-import { cloneJsonValue, isPlainObject, ownProperty } from "@workbench-kit/schema";
+import { cloneJsonValue, isPlainObject, ownProperty, resolveNumberAlternative } from "@workbench-kit/schema";
 import type { UiNode } from "./types.js";
 
 /** 切换带判别字段的对象分支：保留仍适用的字段，移除不属于新分支的字段。 */
@@ -71,7 +71,7 @@ export function matchesSchemaVariant(node: UiNode, value: unknown): boolean {
     case "string":
       return typeof value === "string";
     case "number":
-      return typeof value === "number";
+      return typeof value === "number" || !!resolveNumberAlternative(node.schema, value);
     case "boolean":
       return typeof value === "boolean";
     case "object":

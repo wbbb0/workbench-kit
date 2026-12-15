@@ -28,9 +28,37 @@ When the application manifest and `vendor/` share a directory, add the following
 }
 ```
 
-The aggregate entry imports source from the sibling workbench, resource-editor and file-workspace packages. The workspace links the workbench package by name and installs its runtime dependencies (`virtua`, `markdown-it`, and `highlight.js`) and Markdown types. The local schema package satisfies the aggregate entry’s schema peer. Keep the submodule’s `packages/` tree together.
+The aggregate entry imports source from the sibling workbench, resource-editor and file-workspace packages. The workspace links the workbench package by name and installs its runtime dependencies and Markdown types. The local schema package satisfies the aggregate entry’s schema peer. Keep the submodule’s `packages/` tree together.
 
 Run `npm install` to create the application's lockfile. On subsequent clean checkouts, initialize the submodule and run `npm ci` at the application root. For a frontend in `webui/`, place the submodule under `webui/vendor/` to keep the same manifest and source layout.
+
+## 容器顶部常驻提示
+
+`WorkbenchPinnedNotice` **仅用于需要持续醒目、固定在局部容器顶部的警告或重要状态**。例如只读模式、配置缺项持续影响当前结果。由页面根据状态决定是否显示，条件解除时移除。运行时异常、保存成功和单次操作失败等即时反馈优先使用 `useWorkbenchToasts().push({ type, message })`。需要重试时可在受影响的区域保留操作。不要把每次报错累积成置顶条。
+
+从 `@workbench-kit/vue` 导入组件。将提示放在标题和标签之后、可滚动内容之前。若放在滚动容器内，应位于其内容起始处，随该容器吸顶。`level` 支持 `info`、`success`、`warning`（默认）、`error`，共用 toast 的主题配色和图标。默认插槽放简短状态，`actions` 放相关操作。组件以 `role="status"` 温和通知变更，建议传入可辨识的 `aria-label`。不设超时或全局队列。
+
+```vue
+<section class="flex h-full min-h-0 flex-col">
+  <WorkbenchPinnedNotice v-if="readOnly" aria-label="编辑状态">
+    当前为只读模式
+    <template #actions>
+      <WorkbenchButton size="sm" @click="showDetails">查看详情</WorkbenchButton>
+    </template>
+  </WorkbenchPinnedNotice>
+  <main class="min-h-0 flex-1 overflow-auto"><slot /></main>
+</section>
+```
+
+## 数据展示组件
+
+从 `@workbench-kit/vue` 导入以下组件。宿主负责获取数据，以及决定筛选、排序和选中状态。
+
+- `WorkbenchChart` 使用 `kind` 选择 `grouped-bar`、`stacked-bar` 或 `line`，通过 `series` 声明序列，通过 `points` 提供有序分类点。点的 `values` 以序列键索引，缺失值在提示中显示为「—」，折线在缺失处断开。`selected-key` 对应点的 `key`，点击或键盘激活会发出 `select-point`。方向键、Home 和 End 可以在图内移动焦点。`format-value` 收到值、序列及可选的点，坐标轴调用不带点。`series[].color` 可传 CSS 颜色或主题变量。只有实际显示有数据的图表时才加载绘图运行库，覆盖默认插槽可以直接提供自定义内容。
+- `WorkbenchDateRange` 的 `v-model` 使用形如 `{ start: '2026-01-01', end: '2026-01-07' }` 的闭区间日期。`presets` 注入已计算的区间，`min` 和 `max` 控制可选日期。应用自定义范围时一次提交起止日期，时区与查询边界由宿主处理。
+- `WorkbenchMetric` 展示指标标签、值和可选说明。`value` 插槽可以多行展示值，`detail` 插槽可放置链接或操作。原有 `WorkbenchStartMetric` 继续使用相同属性。
+- `WorkbenchValueBar` 接收 `value` 与 `max`，可通过 `label` 展示已格式化的值。`null` 表示缺少样本。
+- `WorkbenchDataTable` 的可选列属性 `sortable` 展示排序控件，通过 `v-model:sort` 接收 `{ key, direction }`。通过 `hideWhenNarrow` 省去窄容器中的列，阈值默认 `600` 像素，可经 `narrow-breakpoint` 调整。`WorkbenchCursorPager` 展示 `has-previous`、`has-next`、`page-label` 和 `loading` 对应的分页控件，并发出 `previous` 或 `next`。宿主保留分页游标和已加载数据。
 
 ## Styles And Themes
 
@@ -386,6 +414,8 @@ The consuming app owns its final theme values, but it does not need to define ev
 旧 SchemaMeta 不需要修改。只读和禁用状态不触发切换，外部值刷新后重新按判别字段选择分支。
 
 ### 分区式 schema 表单
+
+数值字段可用 `numberAlternatives: [{ value: "auto", label: "自动" }]` 声明额外的字符串选项。各 `value` 必须非空、唯一，且不能与数字输入混淆。表单选中后写入对应字符串，切回数值时发出 `undefined`，以默认值占位展示的表单会触发 `reset`。直接输入 `0` 会保留数值。宿主可用 `resolveNumberAlternative(schema, value)` 查询声明的选项，未命中时仍须执行数值校验。
 
 `SchemaSectionForm` 用于需要在同一滚动区连续编辑的配置，如模型添加窗口。它和 `SchemaSettingsPage` 共用 `SchemaMeta`、`SchemaField` 及路径语义；普通设置导航仍可继续使用页面式 renderer。
 

@@ -4,6 +4,7 @@
  * Emits "update" with the new value whenever the user changes the input.
  */
 import { computed, useId } from "vue";
+import { resolveNumberAlternative } from "@workbench-kit/schema";
 import SchemaNumberInput from "./SchemaNumberInput.vue";
 import SchemaSecretInput from "./SchemaSecretInput.vue";
 import type { SchemaMeta } from "../types";
@@ -56,7 +57,7 @@ const placeholder = computed(() => {
   const value = props.inherited ?? props.defaultValue;
   if (value === undefined || value === null) return "未设置";
   if (typeof value === "boolean") return value ? "开启" : "关闭";
-  return String(value) || "空";
+  return resolveNumberAlternative(props.schema, value)?.label ?? (String(value) || "空");
 });
 function onInput(e: Event) {
   const v = (e.target as HTMLInputElement).value;
@@ -112,7 +113,7 @@ function onJsonInput(event: Event) {
 const readOnlyText = computed(() => {
   const value = displayedValue.value;
   if (value === undefined) return "-";
-  if (typeof value === "string") return value;
+  if (typeof value === "string") return resolveNumberAlternative(props.schema, value)?.label ?? value;
   if (typeof value === "number" || typeof value === "boolean" || value === null)
     return String(value);
   return JSON.stringify(value, null, 2);

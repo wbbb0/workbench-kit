@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
 import { pendingSettingInput } from "../settingsDraftActions";
-import { resolveNumberScale } from "@workbench-kit/schema";
+import { listNumberAlternatives, resolveNumberAlternative, resolveNumberScale } from "@workbench-kit/schema";
 import type { SchemaMeta } from "../types";
 const props = defineProps<{
   errorId?: string;
@@ -14,6 +14,8 @@ const props = defineProps<{
   preserveRawNumber?: boolean;
 }>();
 const emit = defineEmits<{ "update:modelValue": [value: unknown] }>();
+const alternatives = computed(() => listNumberAlternatives(props.schema));
+const alternative = computed(() => resolveNumberAlternative(props.schema, props.modelValue));
 const scaleSpec = computed(() => resolveNumberScale(props.schema));
 const scale = ref(scaleSpec.value?.defaultScale ?? 1);
 watch(
@@ -63,6 +65,12 @@ function cancel() {
   if (pending?.value === commit) pending.value = undefined;
 }
 watch(() => props.inputId, cancel);
+watch(alternative, cancel);
+function changeAlternative(event: Event) {
+  cancel();
+  const value = (event.target as HTMLSelectElement).value;
+  emit("update:modelValue", resolveNumberAlternative(props.schema, value)?.value);
+}
 function input(event: Event) {
   const raw = (event.target as HTMLInputElement).value;
   if (!props.schema.commitOnBlur) return publish(raw);
@@ -101,7 +109,7 @@ function publish(raw: string) {
 <template>
   <div class="flex min-w-0 flex-wrap items-center gap-2">
     <input
-      v-if="bounded"
+      v-if="bounded && !alternative"
       type="range"
       class="min-w-20 flex-1 accent-accent"
       :aria-label="(schema.title || '数值') + '滑条'"
@@ -118,6 +126,7 @@ function publish(raw: string) {
       "
     />
     <input
+      v-if="!alternative"
       :id="inputId"
       :aria-invalid="errorId ? true : undefined"
       :aria-describedby="errorId"
@@ -136,7 +145,7 @@ function publish(raw: string) {
       @keydown="onKey"
     />
     <select
-      v-if="scaleSpec"
+      v-if="scaleSpec && !alternative"
       v-model.number="scale"
       :aria-label="(schema.title || scaleSpec.label) + '单位'"
       class="input-base h-7 shrink-0 px-1"
@@ -144,6 +153,23 @@ function publish(raw: string) {
     >
       <option v-for="unit in scaleSpec.units" :key="unit.scale" :value="unit.scale">
         {{ unit.label }}
+      </option>
+    </select>
+    <select
+      v-if="alternatives.length"
+      :id="alternative ? inputId : undefined"
+      :aria-label="(schema.title || '数值') + '类型'"
+      :aria-invalid="errorId ? true : undefined"
+      :aria-describedby="errorId"
+      class="input-base h-7 min-w-0 max-w-full px-1"
+      :class="{ 'w-auto': !alternative }"
+      :value="alternative?.value ?? ''"
+      :disabled="disabled"
+      @change="changeAlternative"
+    >
+      <option value="">数值</option>
+      <option v-for="option in alternatives" :key="option.value" :value="option.value">
+        {{ option.label }}
       </option>
     </select>
   </div>

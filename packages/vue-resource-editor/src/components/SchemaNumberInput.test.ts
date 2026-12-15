@@ -1,3 +1,4 @@
+import { resolveNumberAlternative } from "@workbench-kit/schema";
 import { mount } from "@vue/test-utils";
 import { expect, it } from "vitest";
 import SchemaNumberInput from "./SchemaNumberInput.vue";
@@ -8,6 +9,39 @@ const number = {
   hasDefault: true,
   defaultValue: 10,
 };
+it("数值替代项支持只读、禁用、清空切回数值，保留零值", async () => {
+  const schema = {
+    ...number, title: "容量", commitOnBlur: true,
+    numberAlternatives: [{ value: "auto", label: "自动" }, { value: "off", label: "关闭" }],
+  };
+  const w = mount(SchemaField, {
+    props: { schema, modelValue: 0, inputId: "capacity", preserveRawNumber: true },
+  });
+  const selector = () => w.get<HTMLSelectElement>('select[aria-label="容量类型"]');
+  expect(w.get<HTMLInputElement>("input#capacity").element.value).toBe("0");
+  await selector().setValue("auto");
+  expect(w.emitted("update:modelValue")?.at(-1)).toEqual(["auto"]);
+  await w.setProps({ modelValue: "auto", disabled: true });
+  expect(w.find("input").exists()).toBe(false);
+  expect(selector().element.id).toBe("capacity");
+  expect(selector().element.disabled).toBe(true);
+  await w.setProps({ disabled: false, readOnly: true });
+  expect(w.text()).toBe("自动");
+  expect(w.find("select").exists()).toBe(false);
+  await w.setProps({ readOnly: false, modelValue: "off" });
+  expect(selector().element.value).toBe("off");
+  await selector().setValue("");
+  expect(w.emitted("update:modelValue")?.at(-1)).toEqual([undefined]);
+  await w.setProps({ modelValue: undefined });
+  const input = w.get<HTMLInputElement>("input#capacity");
+  expect(input.element.value).toBe("");
+  await input.setValue("0");
+  await input.trigger("blur");
+  expect(w.emitted("update:modelValue")?.at(-1)).toEqual([0]);
+  await w.setProps({ schema: number });
+  expect(w.find("select").exists()).toBe(false);
+  w.unmount();
+});
 it("有限范围提供滑条，step 和手动无效输入分别保留", async () => {
   const w = mount(SchemaNumberInput, {
     props: {
@@ -129,4 +163,13 @@ it("按编辑时单位提交，不截断非整数", async () => {
   await w.get("select").setValue("60000");
   expect(w.emitted("update:modelValue")).toEqual([[1.5]]);
   w.unmount();
+});
+
+it("数值编辑器和校验排除空串、数值文本与重复备选项", () => {
+  const values = ["", " ", "0", "-1", "0.1", "1e2", "0x10", "auto", "auto"];
+  const schema = { ...number, numberAlternatives: values.map(value => ({ value, label: value })) };
+  const wrapper = mount(SchemaNumberInput, { props: { schema, modelValue: 0 } });
+  expect(wrapper.findAll("option").map(option => option.attributes("value"))).toEqual(["", "auto"]);
+  for (const value of values.slice(0, -2)) expect(resolveNumberAlternative(schema, value)).toBeUndefined();
+  expect(resolveNumberAlternative(schema, "auto")?.value).toBe("auto");
 });

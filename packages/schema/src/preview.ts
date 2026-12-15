@@ -3,6 +3,7 @@ import {
   isObjectToggleActive,
   isPlainObject,
   ownProperty,
+  resolveNumberAlternative,
   resolveObjectVariant,
   resolveSchemaBranch,
   schemaAtPath,
@@ -32,7 +33,7 @@ function formatScalar(
         .filter(Boolean);
       return mapped.length ? mapped.join(", ") : fallback;
     }
-    return ownProperty(schema.valueLabels, String(value)) ?? String(value);
+    return resolveNumberAlternative(schema, value)?.label ?? ownProperty(schema.valueLabels, String(value)) ?? String(value);
   }
   if (typeof value === "number" && schema.format === "duration") {
     return formatDurationValue(value, schema.timescale) || fallback;

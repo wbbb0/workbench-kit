@@ -9,6 +9,7 @@ import {
   isObjectToggleActive,
   isPlainObject,
   ownProperty,
+  resolveNumberAlternative,
   resolveObjectVariantKey,
   resolveObjectVariantMeta,
 } from "@workbench-kit/schema";
@@ -784,7 +785,7 @@ function fieldSchemaMatchesValue(node: Extract<UiNode, { kind: "field" }>, value
     case "string":
       return typeof value === "string";
     case "number":
-      return typeof value === "number";
+      return typeof value === "number" || !!resolveNumberAlternative(node.schema, value);
     case "boolean":
       return typeof value === "boolean";
     default:

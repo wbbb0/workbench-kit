@@ -37,6 +37,22 @@ export interface ResolvedVariantMeta {
   options: { value: string; label: string; disabled: boolean }[];
 }
 
+/** 空串用于切回数值，数值文本按普通数字编辑，不能同时作为离散选项。 */
+export function listNumberAlternatives(schema: SchemaMeta) {
+  if (schema.kind !== "number" || !schema.numberAlternatives?.length) return [];
+  const seen = new Set<string>();
+  return schema.numberAlternatives.filter(({ value }) => {
+    if (!value.trim() || !Number.isNaN(Number(value)) || seen.has(value)) return false;
+    seen.add(value);
+    return true;
+  });
+}
+
+export function resolveNumberAlternative(schema: SchemaMeta, value: unknown) {
+  if (typeof value !== "string" || !schema.numberAlternatives?.length) return;
+  return listNumberAlternatives(schema).find((option) => option.value === value);
+}
+
 export function resolveSchemaBranch(
   schema: SchemaMeta,
   value: unknown,
