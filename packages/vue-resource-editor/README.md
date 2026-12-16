@@ -306,6 +306,12 @@ onMounted(() => {
 
 `searchEnabled=false` 允许宿主在侧栏复用 `searchSettings` 与 `pageState.query`；此时查询不覆盖详情表单，导航不清空外部查询。非文本控件与标签同行，窄容器自动换行。
 
+### 设置引用字段
+
+`SchemaSettingsPage` 与 `SchemaSectionForm` 共用引用选择字段。可通过 `referenceOptions` 提供按字段路径组织的候选项，对末段使用 `*` 可覆盖同一列表内的各行。候选可用 `group` 分组，缺失选项的现存引用会显示原值。当 `defaultsAsPlaceholders` 开启时，未覆盖的引用使用生效值或 schema 默认值作为提示，显式空值显示“未选择”。
+
+宿主可传入 `referenceActions(path): readonly WorkbenchSelectAction[]`。选择某个快捷操作时表单发出 `referenceAction(path, id)`，路径保留实际数组下标。宿主通过原编辑入口应用操作结果。
+
 ### 类型化输入
 
 SchemaMeta.format 支持 date/time/datetime-local/date-time/email/url/http-url；数值具有有限 min/max 时自动使用滑条+输入框，step 支持步长，control="number" 强制只用输入框。format="duration" 表示毫秒时长，timescale（ms/s/min/h/d，默认 ms）指定初始显示单位；切换单位不发出更新事件，编辑值转换为毫秒。preserveRawNumber 继续保留未完成输入，最终校验由宿主负责。

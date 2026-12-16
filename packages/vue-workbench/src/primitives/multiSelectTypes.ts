@@ -1,9 +1,3 @@
-export type WorkbenchMultiSelectOption =
-  | string
-  | {
-      value: string;
-      label?: string;
-      description?: string;
-      disabled?: boolean;
-    };
+import type { WorkbenchSelectOption } from "./selectTypes.js";
 
+export type WorkbenchMultiSelectOption = WorkbenchSelectOption;

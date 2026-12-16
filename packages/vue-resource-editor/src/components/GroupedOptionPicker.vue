@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { WorkbenchSelect } from "@workbench-kit/vue-workbench";
 import type { EditorOption, EditorOptionGroup } from "../types.js";
 import { deepEqual } from "../editorState.js";
 import { useResourceEditorOptions } from "../resourceEditorClient.js";
@@ -79,9 +80,8 @@ function syncFromValue(value: unknown) {
   selectedOptionKey.value = selection?.option.key ?? "";
 }
 
-function onGroupChange(event: Event) {
+function onGroupChange(nextGroupKey: string) {
   if (interactionsDisabled.value) return;
-  const nextGroupKey = (event.target as HTMLSelectElement).value;
   const previousOptionKey = selectedOptionKey.value;
   selectedGroupKey.value = nextGroupKey;
 
@@ -100,9 +100,8 @@ function onGroupChange(event: Event) {
   choosingGroup.value = true;
 }
 
-function onOptionChange(event: Event) {
+function onOptionChange(optionKey: string) {
   if (interactionsDisabled.value) return;
-  const optionKey = (event.target as HTMLSelectElement).value;
   const option = selectedGroup.value?.options.find((candidate) => candidate.key === optionKey);
   if (!option || option.disabled) return;
   selectedOptionKey.value = optionKey;
@@ -126,40 +125,32 @@ function formatInvalidValue(value: unknown): string {
     <span v-else-if="loadError" class="text-xs text-danger">选项加载失败</span>
     <template v-else>
       <div class="flex min-w-0 flex-wrap items-center gap-1.5">
-        <select
+        <WorkbenchSelect
           :id="inputId"
           :aria-invalid="errorId ? true : undefined"
           :aria-describedby="errorId"
           :aria-labelledby="labelId"
           aria-label="选项分组"
-          class="input-base h-7 min-w-32 max-w-60 px-1.5 py-0.5"
-          :value="selectedGroupKey"
+          size="sm"
+          placeholder="选择分组"
+          :include-placeholder="false"
+          class="h-7 min-w-32 max-w-60"
+          :model-value="selectedGroupKey"
+          :options="groups?.map(group => ({ value: group.key, label: group.label }))"
           :disabled="interactionsDisabled"
-          @change="onGroupChange"
-        >
-          <option value="" disabled>选择分组</option>
-          <option v-for="group in groups" :key="group.key" :value="group.key">
-            {{ group.label }}
-          </option>
-        </select>
-        <select
+          @update:model-value="onGroupChange"
+        />
+        <WorkbenchSelect
           aria-label="分组选项"
-          class="input-base h-7 min-w-40 max-w-80 px-1.5 py-0.5"
-          :value="selectedOptionKey"
+          size="sm"
+          placeholder="选择选项"
+          :include-placeholder="false"
+          class="h-7 min-w-40 max-w-80"
+          :model-value="selectedOptionKey"
+          :options="selectedGroup?.options.map(option => ({ value: option.key, label: option.label, description: option.description, disabled: option.disabled }))"
           :disabled="interactionsDisabled || !selectedGroup || selectedGroup.options.length === 0"
-          @change="onOptionChange"
-        >
-          <option value="" disabled>选择选项</option>
-          <option
-            v-for="option in selectedGroup?.options ?? []"
-            :key="option.key"
-            :value="option.key"
-            :disabled="option.disabled"
-            :title="option.description"
-          >
-            {{ option.label }}
-          </option>
-        </select>
+          @update:model-value="onOptionChange"
+        />
       </div>
       <span v-if="choosingGroup && !selectedOptionKey" class="text-xs text-text-muted">请选择该分组中的选项，选齐后才会替换当前值。</span>
       <span v-if="selectedOption?.description" class="text-xs text-text-muted">

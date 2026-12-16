@@ -1,3 +1,4 @@
+import { chooseSelect, openSelect } from "../../../../tests/selectInteractions";
 import { reactive } from "vue";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
@@ -86,14 +87,14 @@ describe("grouped dynamic option picker", () => {
     });
 
     await flushPromises();
-    const [groupSelect, optionSelect] = wrapper.findAll("select");
-    expect((groupSelect!.element as HTMLSelectElement).value).toBe("first");
-    expect((optionSelect!.element as HTMLSelectElement).value).toBe("shared");
+    const [groupSelect, optionSelect] = wrapper.findAll("[data-workbench-select]");
+    expect((groupSelect!.element as HTMLButtonElement).value).toBe("first");
+    expect((optionSelect!.element as HTMLButtonElement).value).toBe("shared");
     expect(wrapper.text()).toContain("第一组说明");
 
-    await groupSelect!.setValue("second");
+    await chooseSelect(groupSelect!, "second");
 
-    expect((optionSelect!.element as HTMLSelectElement).value).toBe("shared");
+    expect((optionSelect!.element as HTMLButtonElement).value).toBe("shared");
     expect(wrapper.emitted("update:modelValue")?.at(-1)).toEqual([
       { group: "second", item: "shared" }
     ]);
@@ -108,14 +109,14 @@ describe("grouped dynamic option picker", () => {
       }
     });
     await flushPromises();
-    const [groupSelect, optionSelect] = wrapper.findAll("select");
+    const [groupSelect, optionSelect] = wrapper.findAll("[data-workbench-select]");
 
-    await groupSelect!.setValue("empty");
+    await chooseSelect(groupSelect!, "empty");
     expect(wrapper.emitted("update:modelValue")).toBeUndefined();
     expect(optionSelect!.attributes("disabled")).toBeDefined();
 
-    await groupSelect!.setValue("second");
-    await optionSelect!.setValue("other");
+    await chooseSelect(groupSelect!, "second");
+    await chooseSelect(optionSelect!, "other");
     expect(wrapper.emitted("update:modelValue")?.at(-1)).toEqual([
       { group: "second", item: "other" }
     ]);
@@ -134,18 +135,18 @@ describe("grouped dynamic option picker", () => {
 
     expect(wrapper.text()).toContain("当前值不在选项清单中");
     expect(wrapper.text()).toContain("{\"legacy\":true}");
-    expect(wrapper.findAll("select").every((select) => select.attributes("disabled") !== undefined)).toBe(true);
+    expect(wrapper.findAll("[data-workbench-select]").every((select) => select.attributes("disabled") !== undefined)).toBe(true);
 
     await wrapper.setProps({
       modelValue: { group: "first", item: "disabled" },
       readOnly: false,
       disabled: true
     });
-    expect(wrapper.findAll("select").every((select) => select.attributes("disabled") !== undefined)).toBe(true);
+    expect(wrapper.findAll("[data-workbench-select]").every((select) => select.attributes("disabled") !== undefined)).toBe(true);
 
     await wrapper.setProps({ disabled: false });
-    const disabledOption = wrapper.findAll("option").find((option) => option.attributes("value") === "disabled");
-    expect(disabledOption?.attributes("disabled")).toBeDefined();
+    const popup = await openSelect(wrapper.get('[aria-label="分组选项"]'));
+    expect(popup.querySelector<HTMLButtonElement>('[data-option-value="disabled"]')?.disabled).toBe(true);
   });
 
   it("展示加载态与错误态，并拒绝在对象节点消费旧的扁平结果", async () => {
@@ -177,7 +178,7 @@ describe("grouped dynamic option picker", () => {
     });
 
     await flushPromises();
-    expect((wrapper.get("select").element as HTMLSelectElement).value).toBe("beta");
+    expect((wrapper.get("[data-workbench-select]").element as HTMLButtonElement).value).toBe("beta");
   });
 });
 
@@ -269,17 +270,17 @@ describe("atomic grouped selection", () => {
       }
     } });
     await flushPromises();
-    const [groupSelect, optionSelect] = wrapper.findAll("select");
-    await groupSelect!.setValue("replacement");
+    const [groupSelect, optionSelect] = wrapper.findAll("[data-workbench-select]");
+    await chooseSelect(groupSelect!, "replacement");
     await flushPromises();
     expect(wrapper.emitted("update:modelValue")).toBeUndefined();
-    expect((groupSelect!.element as HTMLSelectElement).value).toBe("replacement");
+    expect((groupSelect!.element as HTMLButtonElement).value).toBe("replacement");
     expect(wrapper.props("modelValue")).toEqual(original);
-    await optionSelect!.setValue("new");
+    await chooseSelect(optionSelect!, "new");
     await flushPromises();
     expect(wrapper.emitted("update:modelValue")).toEqual([[[{ group: "replacement", item: "new" }]]]);
-    expect((groupSelect!.element as HTMLSelectElement).value).toBe("replacement");
-    expect((optionSelect!.element as HTMLSelectElement).value).toBe("new");
+    expect((groupSelect!.element as HTMLButtonElement).value).toBe("replacement");
+    expect((optionSelect!.element as HTMLButtonElement).value).toBe("new");
   });
 
   it("刷新目录后展示已删除的旧值，并保留用户正在选择的分组", async () => {
@@ -287,14 +288,14 @@ describe("atomic grouped selection", () => {
     configureOptions(vi.fn(async () => ({ groups: catalog })));
     const wrapper = mount(SchemaNode, { props: { node: groupedNode, modelValue: { group: "first", item: "shared" } } });
     await flushPromises();
-    await wrapper.findAll("select")[0]!.setValue("replacement");
+    await chooseSelect(wrapper.findAll("[data-workbench-select]")[0]!, "replacement");
     catalog = [replacement];
     invalidateResourceEditorOptions();
     await flushPromises();
     expect(wrapper.text()).toContain("当前值不在选项清单中");
-    const [groupSelect, optionSelect] = wrapper.findAll("select");
-    expect((groupSelect!.element as HTMLSelectElement).value).toBe("replacement");
-    await optionSelect!.setValue("new");
+    const [groupSelect, optionSelect] = wrapper.findAll("[data-workbench-select]");
+    expect((groupSelect!.element as HTMLButtonElement).value).toBe("replacement");
+    await chooseSelect(optionSelect!, "new");
     expect(wrapper.emitted("update:modelValue")?.at(-1)).toEqual([{ group: "replacement", item: "new" }]);
   });
 
@@ -302,10 +303,10 @@ describe("atomic grouped selection", () => {
     configureOptions(vi.fn(async () => ({ groups: [...groups, replacement] })));
     const wrapper = mount(SchemaNode, { props: { node: groupedNode, modelValue: { group: "first", item: "shared" } } });
     await flushPromises();
-    await wrapper.findAll("select")[0]!.setValue("replacement");
+    await chooseSelect(wrapper.findAll("[data-workbench-select]")[0]!, "replacement");
     await wrapper.setProps({ modelValue: { group: "second", item: "other" } });
-    expect((wrapper.findAll("select")[0]!.element as HTMLSelectElement).value).toBe("second");
-    expect((wrapper.findAll("select")[1]!.element as HTMLSelectElement).value).toBe("other");
+    expect((wrapper.findAll("[data-workbench-select]")[0]!.element as HTMLButtonElement).value).toBe("second");
+    expect((wrapper.findAll("[data-workbench-select]")[1]!.element as HTMLButtonElement).value).toBe("other");
   });
 });
 
@@ -324,8 +325,9 @@ it("目录刷新会丢弃过期响应，并对同一目录合并请求", async (
   finishOld({ groups: [groups[0]!] });
   await flushPromises();
   for (const wrapper of [first, second]) {
-    expect(wrapper.find('option[value="second"]').exists()).toBe(true);
-    expect(wrapper.find('option[value="first"]').exists()).toBe(false);
+    const popup = await openSelect(wrapper.get('[aria-label="选项分组"]'));
+    expect(popup.querySelector('[data-option-value="second"]')).not.toBeNull();
+    expect(popup.querySelector('[data-option-value="first"]')).toBeNull();
     wrapper.unmount();
   }
   expect(options).toHaveBeenCalledTimes(2);
@@ -340,6 +342,6 @@ it("父组件原地修改目标对象时同步分组和选项", async () => {
   target.group = "second";
   target.item = "other";
   await flushPromises();
-  expect((wrapper.findAll("select")[0]!.element as HTMLSelectElement).value).toBe("second");
-  expect((wrapper.findAll("select")[1]!.element as HTMLSelectElement).value).toBe("other");
+  expect((wrapper.findAll("[data-workbench-select]")[0]!.element as HTMLButtonElement).value).toBe("second");
+  expect((wrapper.findAll("[data-workbench-select]")[1]!.element as HTMLButtonElement).value).toBe("other");
 });

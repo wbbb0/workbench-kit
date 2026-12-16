@@ -39,12 +39,15 @@ import {
   WorkbenchBreadcrumbs,
   WorkbenchButton,
   WorkbenchIconButton,
+  WorkbenchSelect,
+  type WorkbenchSelectAction,
 } from "@workbench-kit/vue-workbench";
 import {
   createSettingsPageState,
   type SettingsPageState,
 } from "../settingsPageState";
 import SchemaField from "./SchemaField.vue";
+import SchemaReferenceField from "./SchemaReferenceField.vue";
 import SchemaSecretInput from "./SchemaSecretInput.vue";
 import { useArrayDragReorder } from "../composables/useArrayDragReorder";
 import type { SchemaMeta } from "../types";
@@ -68,6 +71,7 @@ const props = withDefaults(
   defineProps<{
     schema: SchemaMeta;
     /** 宿主为具体字段提供过滤、排序后的引用选项；地址使用 settingKey。 */
+    referenceActions?: (path: string[]) => readonly WorkbenchSelectAction[];
     referenceOptions?: Record<
       string,
       { value: string; label?: string; group?: string }[]
@@ -109,6 +113,7 @@ const emit = defineEmits<{
   navigate: [path: string[]];
   edit: [path: string[], value: unknown];
   reset: [path: string[]];
+  referenceAction: [path: string[], id: string];
   secretInput: [path: string[], value: string];
   secret: [path: string[], action: "set" | "clear", value?: string];
   rename: [path: string[], name: string];
@@ -198,7 +203,7 @@ function focusField() {
   const row = Array.from(
     content.value.querySelectorAll<HTMLElement>("[data-setting-path]"),
   ).find((element) => element.dataset.settingPath === key);
-  const variant = content.value.querySelector<HTMLSelectElement>(
+  const variant = content.value.querySelector<HTMLElement>(
     "[data-setting-variant]",
   );
   const target =
@@ -391,18 +396,6 @@ const breadcrumbs = computed(() =>
     (page) => ({ label: page.title, onSelect: () => go(page.path) }),
   ),
 );
-const options = (schema: SchemaMeta, path: string[]) =>
-  props.referenceOptions?.[settingKey(path)] ??
-  props.referenceOptions?.[settingKey([...path.slice(0, -1), "*"])] ??
-  Object.keys(
-    (settingValue(props.values, schema.reference?.path ?? []) ?? {}) as object,
-  )
-    .sort(compareRecordKeys)
-    .map((value) => ({
-      value,
-      label: value,
-      group: undefined as string | undefined,
-    }));
 const inlineField = (schema: SchemaMeta) =>
   schema.kind !== "string" || !!schema.reference || !!schema.format;
 const inputValue = (path: string[]) =>
@@ -592,29 +585,21 @@ function moveEntry(path: string[], offset: number) {
   const from = Number(path.at(-1));
   moveEntryTo(from, from + offset);
 }
-async function changeVariant(event: Event) {
-  const select = event.target as HTMLSelectElement;
-  const option = original.value?.options?.[Number(select.value)];
+async function changeVariant(next: string) {
+  const option = original.value?.options?.[Number(next)];
   if (!option) return;
   const value = initialSettingValue(option);
   if (!props.applyStructure) {
     emit("edit", props.path, value);
     return;
   }
-  const currentIndex = () =>
-    original.value?.options?.indexOf(current.value!) ?? -1;
-  select.value = String(currentIndex());
   await applyStructure({ type: "set", path: props.path, value });
-  await nextTick();
-  select.value = String(currentIndex());
 }
-async function changeObjectVariant(event: Event) {
+async function changeObjectVariant(next: string) {
   const node = current.value;
   const variant = currentObjectVariant.value;
   if (!node || !variant) return;
-  const select = event.target as HTMLSelectElement;
-  const nextKey = select.value || undefined;
-  const beforeKey = variant.currentKey ?? "";
+  const nextKey = next || undefined;
   if (!props.applyStructure) {
     if (nextKey === undefined) {
       emit("reset", props.path);
@@ -625,7 +610,6 @@ async function changeObjectVariant(event: Event) {
     }
     return;
   }
-  select.value = beforeKey;
   if (nextKey === undefined) {
     await applyStructure({ type: "reset", path: props.path });
   } else if (currentValue.value === undefined) {
@@ -641,8 +625,6 @@ async function changeObjectVariant(event: Event) {
       value: nextKey,
     });
   }
-  await nextTick();
-  select.value = currentObjectVariant.value?.currentKey ?? "";
 }
 </script>
 <template>
@@ -793,47 +775,31 @@ async function changeObjectVariant(event: Event) {
           class="flex items-center gap-3 border-b border-border-default p-3"
         >
           <label class="text-sm">类型</label>
-          <select
+          <WorkbenchSelect
             aria-label="类型"
             :data-setting-variant="settingKey(path)"
-            class="input-base min-w-0 flex-1 px-2 py-1"
-            :value="original.options?.indexOf(current!)"
+            class="min-w-0 flex-1"
+            :model-value="String(original.options?.indexOf(current!) ?? '')"
+            :options="original.options?.map((option, index) => ({ value: String(index), label: option.title ?? option.kind, disabled: option.disabled }))"
             :disabled="disabled || structurePending"
-            @change="changeVariant"
-          >
-            <option
-              v-for="(option, i) in original.options"
-              :key="i"
-              :value="i"
-              :disabled="option.disabled"
-            >
-              {{ option.title ?? option.kind }}
-            </option>
-          </select>
+            @update:model-value="changeVariant"
+          />
         </div>
         <div
           v-else-if="currentObjectVariant"
           class="flex items-center gap-3 border-b border-border-default p-3"
         >
           <label class="text-sm">{{ currentObjectVariant.label }}</label>
-          <select
+          <WorkbenchSelect
             :aria-label="currentObjectVariant.label"
             :data-setting-variant="settingKey(path)"
-            class="input-base min-w-0 flex-1 px-2 py-1"
-            :value="currentObjectVariant.currentKey ?? ''"
+            class="min-w-0 flex-1"
+            :model-value="currentObjectVariant.currentKey ?? ''"
+            :options="currentObjectVariant.options"
+            :placeholder="currentObjectVariant.optional ? '未设置' : undefined"
             :disabled="disabled || structurePending"
-            @change="changeObjectVariant"
-          >
-            <option v-if="currentObjectVariant.optional" value="">未设置</option>
-            <option
-              v-for="option in currentObjectVariant.options"
-              :key="option.value"
-              :value="option.value"
-              :disabled="option.disabled"
-            >
-              {{ option.label }}
-            </option>
-          </select>
+            @update:model-value="changeObjectVariant"
+          />
         </div>
         <div
           v-for="row in rows"
@@ -1032,7 +998,7 @@ async function changeObjectVariant(event: Event) {
             </button>
             <label
               class="min-w-0 flex-1 text-sm"
-              :class="inlineField(row.schema) ? 'min-w-[min(100%,8rem)]' : ''"
+              :class="inlineField(row.schema) ? 'min-w-[min(100%,5rem)]' : ''"
               :for="fieldId(row.path)"
               >{{ row.title }}</label
             >
@@ -1091,7 +1057,7 @@ async function changeObjectVariant(event: Event) {
             <div
               :class="
                 inlineField(row.schema)
-                  ? 'order-1 w-56 min-w-[min(100%,8rem)] max-w-full shrink-0'
+                  ? 'order-1 min-w-[min(100%,8rem)] max-w-56 flex-[2_1_10rem]'
                   : 'order-3 basis-full min-w-0'
               "
             >
@@ -1108,58 +1074,21 @@ async function changeObjectVariant(event: Event) {
                 @commit="(value) => emit('secret', row.path, 'set', value)"
                 @clear="emit('secret', row.path, 'clear')"
               />
-              <select
+              <SchemaReferenceField
                 v-else-if="row.schema.reference"
                 :id="fieldId(row.path)"
-                class="input-base w-full min-w-0 px-2 py-1"
-                :value="inputValue(row.path) ?? ''"
+                :path="row.path"
+                :schema="row.schema"
+                :values="values"
+                :model-value="inputValue(row.path)"
+                :default-value="placeholderFor(row.path, row.schema)"
+                :defaults-as-placeholders="defaultsAsPlaceholders"
                 :disabled="disabled"
-                @change="
-                  editField(
-                    row.path,
-                    ($event.target as HTMLSelectElement).value,
-                  )
-                "
-              >
-                <option value="">
-                  {{
-                    defaultsAsPlaceholders
-                      ? placeholderFor(row.path, row.schema) || "未选择"
-                      : "未选择"
-                  }}
-                </option>
-                <template
-                  v-for="(option, index) in options(row.schema, row.path)"
-                  :key="option.value"
-                >
-                  <option
-                    v-if="
-                      option.group &&
-                      index > 0 &&
-                      option.group !==
-                        options(row.schema, row.path)[index - 1]?.group
-                    "
-                    disabled
-                    value="__group_separator__"
-                  >
-                    ──────── {{ option.group }} ────────
-                  </option>
-                  <option :value="option.value">
-                    {{ option.label ?? option.value }}
-                  </option>
-                </template>
-                <option
-                  v-if="
-                    inputValue(row.path) &&
-                    !options(row.schema, row.path).some(
-                      (option) => option.value === String(inputValue(row.path)),
-                    )
-                  "
-                  :value="String(inputValue(row.path))"
-                >
-                  {{ inputValue(row.path) }}（不存在）
-                </option>
-              </select>
+                :reference-options="referenceOptions"
+                :reference-actions="referenceActions"
+                @update:model-value="editField(row.path, $event)"
+                @action="emit('referenceAction', row.path, $event)"
+              />
               <SchemaField
                 v-else
                 :input-id="fieldId(row.path)"

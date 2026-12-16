@@ -1,3 +1,4 @@
+import { chooseSelect, openSelect } from "../../../../tests/selectInteractions";
 import { mount } from "@vue/test-utils";
 import { expect, it, vi } from "vitest";
 import SchemaSectionForm from "./SchemaSectionForm.vue";
@@ -108,7 +109,7 @@ it("枚举集合中文标签区分未知和显式空集合，重置仅发路径�
   const w = mount(SchemaSectionForm, { props: { schema, values } });
   expect(w.text()).toContain("未知");
   expect(w.text()).toContain("文字");
-  expect((w.findAll("select")[0]!.element as HTMLSelectElement).value).toBe(
+  expect((w.findAll("[data-workbench-select]")[0]!.element as HTMLButtonElement).value).toBe(
     "1",
   );
   await w.get('input[value="text"]').setValue(true);
@@ -120,7 +121,7 @@ it("枚举集合中文标签区分未知和显式空集合，重置仅发路径�
     .find((button) => button.text() === "恢复默认")!
     .trigger("click");
   expect(w.emitted("reset")?.at(-1)).toEqual([["modalities"]]);
-  await w.findAll("select")[0]!.setValue("0");
+  await chooseSelect(w.findAll("[data-workbench-select]")[0]!, "0");
   expect(w.emitted("edit")?.at(-1)).toEqual([["thinking"], { mode: "off" }]);
   w.unmount();
 });
@@ -185,7 +186,7 @@ it("紧凑表单支持 toggleField、variantBy、preview 与秘密字段", async
   });
   expect(w.text()).toContain("alice");
   expect(w.find('input[autocomplete="off"]').exists()).toBe(true);
-  await w.get('select').setValue("level");
+  await chooseSelect(w.get('[data-workbench-select]'), "level");
   expect(w.emitted("edit")?.at(-1)).toEqual([["thinking"], { mode: "level" }]);
   await w.setProps({ values: { auth: { enabled: false, username: "alice" } }, overrides: { auth: { enabled: false, username: "alice" } } });
   expect(w.find('[data-setting-path=\'["auth","username"]\']').exists()).toBe(false);
@@ -293,4 +294,69 @@ it("紧凑表单数组支持复制（剥离秘密字段）与拖拽调整顺序"
   } finally {
     w.unmount();
   }
+});
+
+it("分区表单使用同一引用字段并派发数组项快捷操作的实际路径", async () => {
+  const schema = leaf("object", {
+    fields: { entries: { schema: leaf("array", { item: leaf("string", {
+      reference: { path: ["catalog"], label: "目录" },
+    }) }) } },
+  });
+  const path = ["entries", "0"];
+  const wrapper = mount(SchemaSectionForm, {
+    props: {
+      schema,
+      values: { entries: ["current"], catalog: { current: {} } },
+      overrides: { entries: ["current"] },
+      referenceOptions: { '["entries","*"]': [{ value: "current", label: "当前项" }] },
+      referenceActions: field => field.join(".") === "entries.0" ? [{ id: "manage", label: "管理" }] : [],
+    },
+  });
+  const trigger = wrapper.get("[data-workbench-select]");
+  expect(trigger.text()).toBe("当前项");
+  const popup = await openSelect(trigger);
+  popup.querySelector<HTMLButtonElement>('[aria-label="管理"]')!.click();
+  expect(wrapper.emitted("referenceAction")).toEqual([[path, "manage"]]);
+  expect(wrapper.emitted("edit")).toBeUndefined();
+  wrapper.unmount();
+});
+
+it("一次性创建表单可隐藏恢复默认操作，仍然按 schema 提交输入", async () => {
+  const form = mount(SchemaSectionForm, {
+    props: {
+      schema: leaf("object", { fields: { name: { schema: leaf("string", { title: "名称" }) } } }),
+      values: { name: "初始名称" }, showResetButtons: false,
+    },
+  });
+  expect(form.text()).not.toContain("恢复默认");
+  await form.get("input").setValue("新名称");
+  expect(form.emitted("edit")?.at(-1)).toEqual([["name"], "新名称"]);
+  await form.setProps({ showResetButtons: true });
+  expect(form.text()).toContain("恢复默认");
+  form.unmount();
+});
+
+it("枚举集合以默认项开始增减选择，显式空数组覆盖默认，重置后恢复默认", async () => {
+  const schema = leaf("object", {
+    fields: {
+      modes: { schema: leaf("enum-set", {
+        title: "模态", values: ["text", "image"], hasDefault: true, defaultValue: ["text"],
+      }) },
+    },
+  });
+  const w = mount(SchemaSectionForm, { props: { schema, values: {}, overrides: {} } });
+  try {
+    const text = w.get<HTMLInputElement>('input[value="text"]');
+    expect(w.text()).not.toContain("未知");
+    expect(text.element.checked).toBe(true);
+    expect(w.emitted("edit")).toBeUndefined();
+    await w.get('input[value="image"]').setValue(true);
+    expect(w.emitted("edit")?.at(-1)).toEqual([["modes"], ["text", "image"]]);
+    await w.setProps({ overrides: { modes: [] } });
+    expect(text.element.checked).toBe(false);
+    await w.setProps({ overrides: {} });
+    expect(text.element.checked).toBe(true);
+    await text.setValue(false);
+    expect(w.emitted("edit")?.at(-1)).toEqual([["modes"], []]);
+  } finally { w.unmount(); }
 });

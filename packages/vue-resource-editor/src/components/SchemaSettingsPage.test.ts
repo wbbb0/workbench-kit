@@ -1,3 +1,4 @@
+import { chooseSelect, openSelect } from "../../../../tests/selectInteractions";
 import { flushPromises, mount } from "@vue/test-utils";
 import { expect, it, vi } from "vitest";
 import SchemaSettingsPage from "./SchemaSettingsPage.vue";
@@ -278,16 +279,10 @@ it("有序对象数组使用schema详情，支持添加删除排序与分组引�
       ],
     },
   });
-  const options = w.findAll("select option");
-  expect(options.map((option) => option.text())).toContain(
-    "──────── 兼容适配 ────────",
-  );
-  expect(
-    options
-      .find((option) => option.text().includes("兼容适配"))!
-      .attributes("disabled"),
-  ).toBeDefined();
-  await w.get("select").setValue("org/adapted.v2");
+  const popup = await openSelect(w.get("[data-workbench-select]"));
+  expect([...popup.querySelectorAll("[role='group']")].map(group => group.getAttribute("aria-label")))
+    .toEqual(["原生能力", "兼容适配"]);
+  await chooseSelect(w.get("[data-workbench-select]"), "org/adapted.v2");
   expect(w.emitted("edit")?.at(-1)).toEqual([
     ["routes", "0", "model"],
     "org/adapted.v2",
@@ -309,11 +304,11 @@ it("结构编辑失败或抛错时，类型选择仍和生效分支一致", asyn
     schema, values: { variant: "原值" }, overrides: {}, path: ["variant"], applyStructure,
   } });
   try {
-    const select = w.get<HTMLSelectElement>('select[aria-label="类型"]');
-    await select.setValue("1");
+    const select = w.get<HTMLButtonElement>('[data-workbench-select][aria-label="类型"]');
+    await chooseSelect(select, "1");
     await flushPromises();
     expect(select.element.value).toBe("0");
-    await select.setValue("1");
+    await chooseSelect(select, "1");
     await flushPromises();
     expect(select.element.value).toBe("0");
     expect(w.get('[role="alert"]').text()).toBe("结构编辑失败");
@@ -381,7 +376,7 @@ it("支持 object.toggleField、object.variantBy 与 preview 展示", async () =
   await w.setProps({ path: ["provider"] });
   expect(w.find('[data-setting-path=\'["provider","apiKey"]\']').exists()).toBe(true);
   expect(w.find('[data-setting-path=\'["provider","projectId"]\']').exists()).toBe(false);
-  await w.get('select[aria-label="供应商类型"]').setValue("vertex");
+  await chooseSelect(w.get('[data-workbench-select][aria-label="供应商类型"]'), "vertex");
   expect(applyStructure).toHaveBeenCalledWith({
     type: "set",
     path: ["provider", "type"],
@@ -594,4 +589,38 @@ it("row-actions 插槽仅在有真实渲染内容时挂载操作区，不影响�
   } finally {
     w.unmount();
   }
+});
+
+it("区分引用默认提示、显式空值和失效引用，快捷操作保留完整路径", async () => {
+  const path = ["target"];
+  const schema: SchemaMeta = { ...text, kind: "object", fields: {
+    target: { schema: { ...text, title: "目标", reference: { path: ["catalog"], label: "目录" } } },
+  } };
+  const wrapper = mount(SchemaSettingsPage, {
+    props: {
+      schema,
+      path: [],
+      values: { target: "default", catalog: { default: {} } },
+      overrides: {},
+      defaultsAsPlaceholders: true,
+      referenceOptions: { '["target"]': [{ value: "default", label: "默认目录项" }] },
+      referenceActions: field => field[0] === "target" ? [{ id: "new", label: "新建和使用" }] : [],
+    },
+  });
+  const trigger = wrapper.get<HTMLButtonElement>("[data-workbench-select]");
+  expect(trigger.text()).toBe("默认目录项");
+  expect(trigger.element.value).toBe("");
+  const popup = await openSelect(trigger);
+  popup.querySelector<HTMLButtonElement>('[aria-label="新建和使用"]')!.click();
+  await flushPromises();
+  expect(wrapper.emitted("referenceAction")).toEqual([[path, "new"]]);
+  expect(wrapper.emitted("edit")).toBeUndefined();
+
+  await wrapper.setProps({ overrides: { target: "" } });
+  expect(trigger.text()).toBe("未选择");
+  await wrapper.setProps({ overrides: { target: "missing" } });
+  expect(trigger.text()).toBe("missing（不存在）");
+  await chooseSelect(trigger, "default");
+  expect(wrapper.emitted("edit")).toEqual([[path, "default"]]);
+  wrapper.unmount();
 });

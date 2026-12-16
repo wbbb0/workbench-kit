@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, toRaw } from "vue";
+import WorkbenchSelect from "../primitives/WorkbenchSelect.vue";
 import type { WorkbenchDialogField } from "./types";
 
 type DialogValues = Record<string, unknown>;
@@ -48,10 +49,6 @@ function handleNumberInput(field: Extract<WorkbenchDialogField<DialogValues>, { 
 
 function handleBooleanInput(event: Event) {
   props.setValueAtPath(fieldPath.value, (event.target as HTMLInputElement).checked);
-}
-
-function handleSelectInput(event: Event) {
-  props.setValueAtPath(fieldPath.value, (event.target as HTMLSelectElement).value);
 }
 
 function resolveCustomFieldProps(field: Extract<WorkbenchDialogField<DialogValues>, { kind: "custom" }>) {
@@ -116,15 +113,13 @@ function resolveComponentReference(component: unknown) {
 
   <label v-else-if="field.kind === 'enum'" class="flex flex-col gap-1.5 text-small text-text-muted">
     {{ field.label }}
-    <select
-      :value="getValueAtPath(fieldPath) ?? ''"
-      class="input-base text-ui"
-      @change="handleSelectInput"
-    >
-      <option v-for="option in field.options" :key="option.value" :value="option.value">
-        {{ option.label }}
-      </option>
-    </select>
+    <WorkbenchSelect
+      :model-value="resolveTextValue(fieldPath)"
+      :options="field.options"
+      :label="field.label"
+      class="text-ui"
+      @update:model-value="setValueAtPath(fieldPath, $event)"
+    />
   </label>
 
   <fieldset

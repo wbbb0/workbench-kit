@@ -90,13 +90,13 @@ it("在 union 的相同路径上进入当前分支，判别字段停在选择器
   focusVisits.mockClear();
   await wrapper.setProps({ focusPath: ["variant", "type"] });
   await flushPromises();
-  expect(document.activeElement).toBe(wrapper.get("select").element);
+  expect(document.activeElement).toBe(wrapper.get("[data-workbench-select]").element);
   expect(focusVisits.mock.calls).toEqual([[[]], [["variant"]]]);
 });
 
 it.each([
-  { schema: remote, response: { options: ["Alpha"] }, control: "select" },
-  { schema: grouped, response: { groups: [{ key: "alpha", label: "Alpha", options: [] }] }, control: 'select[aria-label="选项分组"]' },
+  { schema: remote, response: { options: ["Alpha"] }, control: "[data-workbench-select]" },
+  { schema: grouped, response: { groups: [{ key: "alpha", label: "Alpha", options: [] }] }, control: '[data-workbench-select][aria-label="选项分组"]' },
 ])("选项就绪后才聚焦动态 $schema.kind 控件", async ({ schema, response, control }) => {
   const options = deferOptions();
   const wrapper = mount(SchemaNode, {
@@ -141,12 +141,12 @@ it("主动移焦后，异步加载完成不会抢回焦点，重新请求仍然�
   expect(disconnect).toHaveBeenCalledOnce();
   options.resolve({ options: ["Alpha"] });
   await flushPromises();
-  expect(wrapper.find("select").exists()).toBe(true);
+  expect(wrapper.find("[data-workbench-select]").exists()).toBe(true);
   expect(document.activeElement).toBe(second!.element);
 
   await wrapper.setProps({ focusPath: ["target"] });
   await flushPromises();
-  expect(document.activeElement).toBe(wrapper.get("select").element);
+  expect(document.activeElement).toBe(wrapper.get("[data-workbench-select]").element);
 });
 
 it("替换请求、折叠分支和卸载均会断开异步等待", async () => {

@@ -118,7 +118,7 @@ it("折叠状态下定位变体选择器与关闭的开关，保留当前配置"
   try {
     await wrapper.setProps({ focusPath: ["provider", "type"] });
     await flushPromises();
-    expect(document.activeElement).toBe(wrapper.get("select").element);
+    expect(document.activeElement).toBe(wrapper.get("[data-workbench-select]").element);
     await wrapper.setProps({ focusPath: ["gated", "enabled"] });
     await flushPromises();
     expect(document.activeElement).toBe(wrapper.get('input[type="checkbox"]').element);

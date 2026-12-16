@@ -16,6 +16,7 @@ const props = withDefaults(defineProps<{
   label?: string;
   searchPlaceholder?: string;
   autofocus?: boolean;
+  emptyMessage?: string;
 }>(), {
   options: () => [],
   selectedOptions: () => [],
@@ -26,6 +27,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   "update:modelValue": [value: string | string[]];
   select: [option: WorkbenchOption];
+  resolvedSelection: [options: readonly WorkbenchOption[]];
 }>();
 
 defineSlots<{
@@ -58,6 +60,13 @@ const available = computed(() => {
   for (const option of source.value) if (!items.has(option.value)) items.set(option.value, option);
   return items;
 });
+
+watch([selection, available], ([selected, options]) => {
+  emit("resolvedSelection", [...selected].flatMap(value => {
+    const option = options.get(value);
+    return option ? [option] : [];
+  }));
+}, { immediate: true });
 
 const remembered = shallowRef(new Map<string, WorkbenchOption>());
 watch([selection, available], ([selected, options]) => {
@@ -182,7 +191,7 @@ onMounted(() => {
         :aria-multiselectable="isMultiple || undefined"
         :aria-busy="loading || waiting || undefined"
         :tabindex="navigable.length ? -1 : 0"
-        :data-workbench-autofocus="!searchable || undefined"
+        data-workbench-autofocus
         @keydown="navigate($event)"
       >
         <div
@@ -198,6 +207,7 @@ onMounted(() => {
             :key="option.value"
             type="button"
             role="option"
+            :data-option-value="option.value"
             :aria-selected="selection.has(option.value)"
             :disabled="option.disabled"
             :tabindex="!option.disabled && activeValue === option.value ? 0 : -1"
@@ -224,7 +234,7 @@ onMounted(() => {
       </div>
       <WorkbenchButton v-else-if="hasMore" label="加载更多" variant="ghost" size="sm" class="w-full justify-center" @click="requestPage($event, loadMore)" />
       <div v-else-if="!candidates.length" role="status" class="px-2 py-1.5 text-text-muted">
-        {{ query ? "未找到匹配的选项" : "暂无选项" }}
+        {{ query ? "未找到匹配的选项" : emptyMessage ?? "暂无选项" }}
       </div>
     </div>
   </div>

@@ -1,3 +1,4 @@
+import { chooseSelect, openSelect } from "../../../../tests/selectInteractions";
 import { resolveNumberAlternative } from "@workbench-kit/schema";
 import { mount } from "@vue/test-utils";
 import { expect, it } from "vitest";
@@ -17,9 +18,9 @@ it("数值替代项支持只读、禁用、清空切回数值，保留零值", a
   const w = mount(SchemaField, {
     props: { schema, modelValue: 0, inputId: "capacity", preserveRawNumber: true },
   });
-  const selector = () => w.get<HTMLSelectElement>('select[aria-label="容量类型"]');
+  const selector = () => w.get<HTMLButtonElement>('[data-workbench-select][aria-label="容量类型"]');
   expect(w.get<HTMLInputElement>("input#capacity").element.value).toBe("0");
-  await selector().setValue("auto");
+  await chooseSelect(selector(), "auto");
   expect(w.emitted("update:modelValue")?.at(-1)).toEqual(["auto"]);
   await w.setProps({ modelValue: "auto", disabled: true });
   expect(w.find("input").exists()).toBe(false);
@@ -27,10 +28,10 @@ it("数值替代项支持只读、禁用、清空切回数值，保留零值", a
   expect(selector().element.disabled).toBe(true);
   await w.setProps({ disabled: false, readOnly: true });
   expect(w.text()).toBe("自动");
-  expect(w.find("select").exists()).toBe(false);
+  expect(w.find("[data-workbench-select]").exists()).toBe(false);
   await w.setProps({ readOnly: false, modelValue: "off" });
   expect(selector().element.value).toBe("off");
-  await selector().setValue("");
+  await chooseSelect(selector(), "");
   expect(w.emitted("update:modelValue")?.at(-1)).toEqual([undefined]);
   await w.setProps({ modelValue: undefined });
   const input = w.get<HTMLInputElement>("input#capacity");
@@ -39,7 +40,7 @@ it("数值替代项支持只读、禁用、清空切回数值，保留零值", a
   await input.trigger("blur");
   expect(w.emitted("update:modelValue")?.at(-1)).toEqual([0]);
   await w.setProps({ schema: number });
-  expect(w.find("select").exists()).toBe(false);
+  expect(w.find("[data-workbench-select]").exists()).toBe(false);
   w.unmount();
 });
 it("有限范围提供滑条，step 和手动无效输入分别保留", async () => {
@@ -74,7 +75,7 @@ it("timescale 决定显示单位，切换单位不修改存储，输入和清空
   await input.setValue("1.5");
   expect(w.emitted("update:modelValue")?.at(-1)).toEqual([5400000]);
   await w.setProps({ modelValue: 5400000 });
-  await w.get("select").setValue("60000");
+  await chooseSelect(w.get("[data-workbench-select]"), "60000");
   expect((input.element as HTMLInputElement).value).toBe("90");
   expect(w.emitted("update:modelValue")).toHaveLength(1);
   await input.setValue("");
@@ -83,9 +84,9 @@ it("timescale 决定显示单位，切换单位不修改存储，输入和清空
   const defaults = mount(SchemaNumberInput, {
     props: { schema: { ...number, format: "duration" }, modelValue: 120000 },
   });
-  expect((defaults.get("select").element as HTMLSelectElement).value).toBe("1");
+  expect((defaults.get("[data-workbench-select]").element as HTMLButtonElement).value).toBe("1");
   await defaults.setProps({ schema: { ...number, format: "duration", timescale: "s" } });
-  expect((defaults.get("select").element as HTMLSelectElement).value).toBe("1000");
+  expect((defaults.get("[data-workbench-select]").element as HTMLButtonElement).value).toBe("1000");
   expect((defaults.get('input[inputmode="decimal"]').element as HTMLInputElement).value).toBe("120");
   defaults.unmount();
 });
@@ -99,14 +100,15 @@ it("byteSize 单位按 B / KiB / MiB / GiB 换算并以整字节存取", async (
     },
   });
   const input = w.get('input[inputmode="decimal"]');
-  const select = w.get<HTMLSelectElement>("select");
-  expect(select.findAll("option").map((o) => o.text())).toEqual(["B", "KiB", "MiB", "GiB"]);
+  const select = w.get<HTMLButtonElement>("[data-workbench-select]");
+  const popup = await openSelect(select);
+  expect([...popup.querySelectorAll("[role='option']")].map(option => option.textContent?.trim())).toEqual(["B", "KiB", "MiB", "GiB"]);
   expect(input.attributes("placeholder")).toBe("32");
   expect(select.element.value).toBe(String(1024 * 1024));
   await input.setValue("1.5");
   expect(w.emitted("update:modelValue")?.at(-1)).toEqual([1572864]);
   await w.setProps({ modelValue: 1572864 });
-  await select.setValue("1024");
+  await chooseSelect(select, "1024");
   expect((input.element as HTMLInputElement).value).toBe("1536");
   expect(w.emitted("update:modelValue")).toHaveLength(1);
   w.unmount();
@@ -160,16 +162,17 @@ it("按编辑时单位提交，不截断非整数", async () => {
   const input = w.get('input[inputmode="decimal"]');
   await input.setValue("0.0015");
   await input.trigger("blur");
-  await w.get("select").setValue("60000");
+  await chooseSelect(w.get("[data-workbench-select]"), "60000");
   expect(w.emitted("update:modelValue")).toEqual([[1.5]]);
   w.unmount();
 });
 
-it("数值编辑器和校验排除空串、数值文本与重复备选项", () => {
+it("数值编辑器和校验排除空串、数值文本与重复备选项", async () => {
   const values = ["", " ", "0", "-1", "0.1", "1e2", "0x10", "auto", "auto"];
   const schema = { ...number, numberAlternatives: values.map(value => ({ value, label: value })) };
   const wrapper = mount(SchemaNumberInput, { props: { schema, modelValue: 0 } });
-  expect(wrapper.findAll("option").map(option => option.attributes("value"))).toEqual(["", "auto"]);
+  const popup = await openSelect(wrapper.get("[data-workbench-select]"));
+  expect([...popup.querySelectorAll("[data-option-value]")].map(option => option.getAttribute("data-option-value"))).toEqual(["", "auto"]);
   for (const value of values.slice(0, -2)) expect(resolveNumberAlternative(schema, value)).toBeUndefined();
   expect(resolveNumberAlternative(schema, "auto")?.value).toBe("auto");
 });

@@ -13,7 +13,7 @@ function object(fields: Record<string, SchemaMeta>): SchemaMeta {
   };
 }
 
-function errorFor(control: HTMLInputElement | HTMLSelectElement) {
+function errorFor(control: HTMLInputElement | HTMLButtonElement) {
   expect(control.getAttribute("aria-invalid")).toBe("true");
   return document.getElementById(control.getAttribute("aria-describedby") ?? "")?.textContent;
 }
@@ -41,7 +41,7 @@ it("将判别字段错误关联到分支选择器，活动分支保留字段错�
   });
   try {
     await flushPromises();
-    const selector = wrapper.get<HTMLSelectElement>("select").element;
+    const selector = wrapper.get<HTMLButtonElement>("[data-workbench-select]").element;
     expect(document.activeElement).toBe(selector);
     expect(errorFor(selector)).toBe("需要有效分支类型错误");
     expect(wrapper.text().match(/类型错误/g)).toHaveLength(1);
@@ -83,7 +83,7 @@ it("各自关联分组开关与变体错误，折叠只计数隐藏的普通字�
     expect(wrapper.text()).toContain("1 项错误");
     await wrapper.setProps({ focusPath: ["group", "type"] });
     await flushPromises();
-    const selector = wrapper.get<HTMLSelectElement>("select").element;
+    const selector = wrapper.get<HTMLButtonElement>("[data-workbench-select]").element;
     expect(document.activeElement).toBe(selector);
     expect(errorFor(selector)).toBe("变体错误");
     expect(errorFor(wrapper.get<HTMLInputElement>('input[type="number"]').element)).toBe("数量错误");
@@ -93,7 +93,7 @@ it("各自关联分组开关与变体错误，折叠只计数隐藏的普通字�
     await flushPromises();
     expect(document.activeElement).toBe(toggle);
     expect(errorFor(toggle)).toBe("开关错误");
-    expect(wrapper.find("select").exists()).toBe(false);
+    expect(wrapper.find("[data-workbench-select]").exists()).toBe(false);
     for (const message of ["开关错误", "变体错误", "数量错误"]) {
       expect(wrapper.text().match(new RegExp(message, "g"))).toHaveLength(1);
     }

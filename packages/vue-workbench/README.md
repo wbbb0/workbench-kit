@@ -358,6 +358,17 @@ const statusbarItems: WorkbenchStatusbarItem[] = [
 这些组件只承担稳定视觉结构，不绑定业务数据。
 
 
+### 选择器
+
+`WorkbenchSelect` 从 `@workbench-kit/vue` 导入。单选的 `v-model` 为字符串。传入 `multiple` 时使用字符串数组。`WorkbenchMultiSelect` 保留现有接口，共用同一浮层与选项列表。
+
+- `options` 接受字符串或含 `value`、`label`、`group`、`description`、`icon`、`disabled` 的选项。除 `value` 外均可省略。
+- 异步数据使用 `loadOptions`，每页返回 `{ items, nextCursor? }`。加载参数提供搜索词、分页游标和 `AbortSignal`。尚未返回的已选项可以通过 `selectedOptions` 提供显示标签。
+- `searchable` 可显式开启或关闭搜索。省略时在使用异步数据或候选数超过 10 时开启。使用 `size="sm"` 可紧凑显示。
+- `placeholder` 为未选时的提示。静态单选默认把它作为空值选项，传入 `:include-placeholder="false"` 可只显示提示。`clearable` 提供清除操作。
+- `actions` 接受 `WorkbenchSelectAction[]`，每项含 `id`、`label` 和可选的 `icon`、`disabled`。选择快捷操作会发出 `action(id)` 并关闭浮层。可使用 `option`、`value`、`actions` 插槽自定义相应内容。
+- 触发器保留 `id`、ARIA 属性和外部事件。设置 `name` 时参与表单提交，多选为同名的多个值。`required` 接入表单约束校验，`form` 可关联外部表单。
+
 ## 区域页面缓存与通用消息窗口
 
 `defineWorkbenchView` 可选 `cache: { areas: ["mainArea", "primarySidebar"], max: 8 }`。

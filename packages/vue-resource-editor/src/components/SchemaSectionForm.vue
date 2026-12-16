@@ -6,13 +6,13 @@ import {
   ownProperty,
 } from "@workbench-kit/schema";
 import { GripVertical } from "@lucide/vue";
-import { WorkbenchButton } from "@workbench-kit/vue-workbench";
+import { WorkbenchButton, WorkbenchSelect, type WorkbenchSelectAction } from "@workbench-kit/vue-workbench";
 import SchemaField from "./SchemaField.vue";
+import SchemaReferenceField from "./SchemaReferenceField.vue";
 import SchemaSecretInput from "./SchemaSecretInput.vue";
 import { useArrayDragReorder } from "../composables/useArrayDragReorder";
 import type { SchemaMeta } from "../types";
 import {
-  compareRecordKeys,
   initialSettingValue,
   settingAt,
   settingKey,
@@ -28,6 +28,7 @@ const props = withDefaults(
     overrides?: Record<string, unknown>;
     secrets?: Record<string, boolean>;
     secretInputs?: Record<string, string>;
+    referenceActions?: (path: string[]) => readonly WorkbenchSelectAction[];
     referenceOptions?: Record<
       string,
       { value: string; label?: string; group?: string }[]
@@ -36,13 +37,15 @@ const props = withDefaults(
     issues?: { path: string[]; message: string }[];
     preserveRawNumber?: boolean;
     defaultsAsPlaceholders?: boolean;
+    showResetButtons?: boolean;
   }>(),
-  { preserveRawNumber: true, defaultsAsPlaceholders: true },
+  { preserveRawNumber: true, defaultsAsPlaceholders: true, showResetButtons: true },
 );
 
 const emit = defineEmits<{
   edit: [path: string[], value: unknown];
   reset: [path: string[]];
+  referenceAction: [path: string[], id: string];
   secretInput: [path: string[], value: string];
   secret: [path: string[], action: "set" | "clear", value?: string];
 }>();
@@ -152,9 +155,8 @@ function move(row: SectionRow, offset: number) {
   if (!row.arrayEntry) return;
   moveTo(row.arrayEntry.path, row.arrayEntry.index, row.arrayEntry.index + offset);
 }
-function variant(row: SectionRow, event: Event) {
+function variant(row: SectionRow, next: string) {
   if (row.variant) {
-    const next = (event.target as HTMLSelectElement).value;
     if (!next) {
       emit("reset", row.path);
       return;
@@ -170,23 +172,8 @@ function variant(row: SectionRow, event: Event) {
     "edit",
     row.path,
     initialSettingValue(
-      row.schema.options![Number((event.target as HTMLSelectElement).value)]!,
+      row.schema.options![Number(next)]!,
     ),
-  );
-}
-function referenceList(schema: SchemaMeta, path: string[]) {
-  return (
-    props.referenceOptions?.[settingKey(path)] ??
-    props.referenceOptions?.[settingKey([...path.slice(0, -1), "*"])] ??
-    Object.keys(
-      (settingValue(props.values, schema.reference?.path ?? []) ?? {}) as object,
-    )
-      .sort(compareRecordKeys)
-      .map((value) => ({
-        value,
-        label: value,
-        group: undefined as string | undefined,
-      }))
   );
 }
 function toggleChecked(toggle: NonNullable<SectionRow["toggle"]>): boolean {
@@ -289,7 +276,7 @@ const issuesFor = (path: string[]) =>
           </p>
         </div>
         <WorkbenchButton
-          v-if="row.toggle"
+          v-if="showResetButtons && row.toggle"
           label="恢复默认"
           size="sm"
           variant="secondary"
@@ -357,38 +344,21 @@ const issuesFor = (path: string[]) =>
             :disabled="disabled"
             @update:model-value="(value) => editField(row.path, value)"
           />
-          <select
+          <SchemaReferenceField
             v-else-if="row.schema.reference"
             :id="fieldId(row.path)"
-            class="input-base w-full min-w-0 px-2 py-1"
-            :value="fieldValue(row.path) ?? ''"
+            :path="row.path"
+            :schema="row.schema"
+            :values="values"
+            :model-value="fieldValue(row.path)"
+            :default-value="settingValue(values, row.path) ?? row.schema.defaultValue"
+            :defaults-as-placeholders="defaultsAsPlaceholders"
             :disabled="disabled"
-            @change="
-              editField(row.path, ($event.target as HTMLSelectElement).value)
-            "
-          >
-            <option value="">未选择</option>
-            <template
-              v-for="(option, index) in referenceList(row.schema, row.path)"
-              :key="option.value"
-            >
-              <option
-                v-if="
-                  option.group &&
-                  index > 0 &&
-                  option.group !==
-                    referenceList(row.schema, row.path)[index - 1]?.group
-                "
-                disabled
-                value="__group_separator__"
-              >
-                ──────── {{ option.group }} ────────
-              </option>
-              <option :value="option.value">
-                {{ option.label ?? option.value }}
-              </option>
-            </template>
-          </select>
+            :reference-options="referenceOptions"
+            :reference-actions="referenceActions"
+            @update:model-value="editField(row.path, $event)"
+            @action="emit('referenceAction', row.path, $event)"
+          />
           <SchemaField
             v-else
             :schema="row.schema"
@@ -410,7 +380,7 @@ const issuesFor = (path: string[]) =>
           />
         </div>
         <WorkbenchButton
-          v-if="!row.schema.secret"
+          v-if="showResetButtons && !row.schema.secret"
           label="恢复默认"
           size="sm"
           variant="secondary"
@@ -422,45 +392,28 @@ const issuesFor = (path: string[]) =>
         v-else-if="row.kind === 'variant' && row.variant"
         class="flex items-center gap-3 text-sm"
         >{{ row.variant.label
-        }}<select
-          class="input-base min-w-0 flex-1 px-2 py-1"
+        }}<WorkbenchSelect
+          class="min-w-0 flex-1"
+          :label="row.variant.label"
           :disabled="disabled"
-          :value="row.variant.current ?? ''"
-          @change="variant(row, $event)"
-        >
-          <option v-if="row.variant.optional" value="">未设置</option>
-          <option
-            v-for="option in row.variant.options"
-            :key="option.value"
-            :value="option.value"
-            :disabled="option.disabled && row.variant.current !== option.value"
-          >
-            {{ option.label }}
-          </option>
-        </select></label
+          :model-value="row.variant.current ?? ''"
+          :options="row.variant.options.map(option => ({ ...option, disabled: option.disabled && row.variant?.current !== option.value }))"
+          :placeholder="row.variant.optional ? '未设置' : undefined"
+          @update:model-value="variant(row, $event)"
+        /></label
       >
       <label
         v-else-if="row.kind === 'variant'"
         class="flex items-center gap-3 text-sm"
         >{{ row.title
-        }}<select
+        }}<WorkbenchSelect
+          class="min-w-0 flex-1"
+          :label="row.title"
           :disabled="disabled"
-          :value="
-            row.schema.options?.indexOf(
-              settingBranch(row.schema, settingValue(values, row.path)),
-            )
-          "
-          @change="variant(row, $event)"
-        >
-          <option
-            v-for="(option, index) in row.schema.options"
-            :key="index"
-            :value="index"
-            :disabled="option.disabled"
-          >
-            {{ option.title ?? option.kind }}
-          </option>
-        </select></label
+          :model-value="String(row.schema.options?.indexOf(settingBranch(row.schema, settingValue(values, row.path))) ?? '')"
+          :options="row.schema.options?.map((option, index) => ({ value: String(index), label: option.title ?? option.kind, disabled: option.disabled }))"
+          @update:model-value="variant(row, $event)"
+        /></label
       >
       <div
         v-else-if="row.kind === 'invalid'"
@@ -472,6 +425,7 @@ const issuesFor = (path: string[]) =>
             row.schema.kind === "array" ? "数组" : "对象"
           }}，当前输入已保留。</span
         ><WorkbenchButton
+          v-if="showResetButtons"
           label="恢复默认"
           size="sm"
           :disabled="disabled"

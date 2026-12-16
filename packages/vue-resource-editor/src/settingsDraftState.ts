@@ -885,6 +885,7 @@ export function createSettingsDraftState<
   function applyStructure(
     editInput: SettingsEdit | SettingsEdit[],
     onApplied?: (changes: SettingsStructure[]) => void,
+    expectedRevision?: string,
   ) {
     clearTimer();
     const list = Array.isArray(editInput) ? editInput : [editInput];
@@ -901,7 +902,8 @@ export function createSettingsDraftState<
         if (
           !(await flush(buffers, true)) ||
           conflict.value ||
-          operations.some((operation) => operation.orphaned)
+          operations.some((operation) => operation.orphaned) ||
+          (expectedRevision !== undefined && data.snapshot?.revision !== expectedRevision)
         ) {
           return false;
         }

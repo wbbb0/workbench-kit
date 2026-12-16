@@ -141,3 +141,80 @@ it("mergedDifferences 归并父子路径变更，不重复计数且覆盖旧叶�
     ["providers"],
   ]);
 });
+
+it("结构编辑以队列实际发送时的 SSE 版本为准", async () => {
+  let receive!: Parameters<NonNullable<SettingsDraftTransport["subscribe"]>>[2];
+  const patch = vi.fn<SettingsDraftTransport["patch"]>(async () => makeResult(2));
+  const state = createSettingsDraftState({
+    transport: {
+      load: async () => makeResult(0),
+      patch,
+      confirm: async () => makeResult(2),
+      cancel: async () => makeResult(2),
+      subscribe: (_scope, _cursor, onDelta) => {
+        receive = onDelta;
+        return () => {};
+      },
+    },
+  });
+  await state.load();
+  state.start();
+  try {
+    const onApplied = vi.fn();
+    const edit = { type: "set", path: ["providers", "title"], value: "vertex" } as const;
+    const old = state.applyStructure({ ...edit, path: [...edit.path] }, onApplied, "file:0");
+    receive({
+      scopeKey: "settings",
+      cursor: "stream:1",
+      delta: {
+        type: "settings.patch",
+        commandId: "external",
+        baseRevision: "file:0",
+        revision: "file:1",
+        changes: [{ path: ["revision"], value: "file:1" }],
+      },
+    });
+    expect(await old).toBe(false);
+    expect(patch).not.toHaveBeenCalled();
+    expect(onApplied).not.toHaveBeenCalled();
+
+    expect(await state.applyStructure({ ...edit, path: [...edit.path] }, undefined, "file:1")).toBe(true);
+    expect(patch).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ expectedRevision: "file:1" }),
+      [{ ...edit }],
+    );
+  } finally {
+    state.stop();
+  }
+});
+
+it("结构编辑在刷新其他缓冲后拒绝旧版本，保留已写入的缓冲", async () => {
+  let finish!: (result: SettingsDraftResult) => void;
+  const patch = vi.fn<SettingsDraftTransport["patch"]>()
+    .mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  const state = createSettingsDraftState({
+    transport: {
+      load: async () => makeResult(0),
+      patch,
+      confirm: async () => makeResult(2),
+      cancel: async () => makeResult(2),
+    },
+  });
+  await state.load();
+  state.edit(["server", "port"], 9090);
+  const result = state.applyStructure(
+    { type: "set", path: ["providers", "title"], value: "vertex" },
+    undefined,
+    "file:0",
+  );
+  await vi.advanceTimersByTimeAsync(0);
+  expect(patch).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ expectedRevision: "file:0" }),
+    [expect.objectContaining({ path: ["server", "port"], value: 9090 })],
+  );
+  finish(makeResult(1, 9090));
+  expect(await result).toBe(false);
+  expect(patch).toHaveBeenCalledTimes(1);
+  expect(state.values.value.server).toEqual({ port: 9090, enabled: false });
+  expect(state.data.buffers.size).toBe(0);
+});

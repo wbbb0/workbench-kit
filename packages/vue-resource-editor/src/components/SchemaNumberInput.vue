@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
+import { WorkbenchSelect } from "@workbench-kit/vue-workbench";
 import { pendingSettingInput } from "../settingsDraftActions";
 import { listNumberAlternatives, resolveNumberAlternative, resolveNumberScale } from "@workbench-kit/schema";
 import type { SchemaMeta } from "../types";
@@ -66,9 +67,8 @@ function cancel() {
 }
 watch(() => props.inputId, cancel);
 watch(alternative, cancel);
-function changeAlternative(event: Event) {
+function changeAlternative(value: string) {
   cancel();
-  const value = (event.target as HTMLSelectElement).value;
   emit("update:modelValue", resolveNumberAlternative(props.schema, value)?.value);
 }
 function input(event: Event) {
@@ -144,33 +144,30 @@ function publish(raw: string) {
       @blur="commit"
       @keydown="onKey"
     />
-    <select
+    <WorkbenchSelect
       v-if="scaleSpec && !alternative"
-      v-model.number="scale"
+      :model-value="String(scale)"
       :aria-label="(schema.title || scaleSpec.label) + '单位'"
-      class="input-base h-7 shrink-0 px-1"
+      size="sm"
+      class="h-7 w-auto shrink-0"
+      :options="scaleSpec.units.map(unit => ({ value: String(unit.scale), label: unit.label }))"
       :disabled="disabled"
-    >
-      <option v-for="unit in scaleSpec.units" :key="unit.scale" :value="unit.scale">
-        {{ unit.label }}
-      </option>
-    </select>
-    <select
+      @update:model-value="scale = Number($event)"
+    />
+    <WorkbenchSelect
       v-if="alternatives.length"
       :id="alternative ? inputId : undefined"
       :aria-label="(schema.title || '数值') + '类型'"
       :aria-invalid="errorId ? true : undefined"
       :aria-describedby="errorId"
-      class="input-base h-7 min-w-0 max-w-full px-1"
+      size="sm"
+      class="h-7 min-w-0 max-w-full"
       :class="{ 'w-auto': !alternative }"
-      :value="alternative?.value ?? ''"
+      :model-value="alternative?.value ?? ''"
+      :options="alternatives"
+      placeholder="数值"
       :disabled="disabled"
-      @change="changeAlternative"
-    >
-      <option value="">数值</option>
-      <option v-for="option in alternatives" :key="option.value" :value="option.value">
-        {{ option.label }}
-      </option>
-    </select>
+      @update:model-value="changeAlternative"
+    />
   </div>
 </template>

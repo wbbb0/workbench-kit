@@ -17,7 +17,7 @@ import { Plus, Trash2, ArrowUp, ArrowDown, Pencil, Check, Undo2, Copy, Play, Gri
 import { projectSchemaVariant } from "../schemaVariant";
 import SchemaField from "./SchemaField.vue";
 import GroupedOptionPicker from "./GroupedOptionPicker.vue";
-import { TreeNodeShell } from "@workbench-kit/vue-workbench";
+import { TreeNodeShell, WorkbenchSelect } from "@workbench-kit/vue-workbench";
 import type { EditorFeatures, EditorRecordMutationEvent, EditorNodeAction, EditorNodeActions, UiNode } from "../types";
 import { canUnsetNodeValue, deepEqual, removeValueAtPathAndPrune, type PathSegment } from "../editorState";
 import { compareRecordKeys, nextDuplicateRecordKey, settingKey } from "../settingsPages";
@@ -317,9 +317,9 @@ function waitForOptions(root: HTMLElement, signal: AbortSignal) {
     observer.observe(root, { childList: true, subtree: true });
   });
 }
-function onGroupVariantSelect(event: Event) {
+function onGroupVariantSelect(value: string) {
   if (interactionsDisabled.value || props.node.kind !== "group") return;
-  const next = (event.target as HTMLSelectElement).value || undefined;
+  const next = value || undefined;
   if (next === undefined) {
     emit("update:modelValue", undefined);
     return;
@@ -833,8 +833,8 @@ function onUnionValueUpdate(value: unknown) {
   emit("update:modelValue", value);
 }
 
-function onUnionSelect(event: Event) {
-  const index = Number((event.target as HTMLSelectElement).value);
+function onUnionSelect(value: string) {
+  const index = Number(value);
   const option = unionOptions.value[index];
   if (interactionsDisabled.value || !option) return;
   selectedUnionIdx.value = index;
@@ -988,26 +988,19 @@ function onUnionSelect(event: Event) {
         <div v-if="hasGroupBody" class="ml-1.5 border-l border-border-default pl-4">
           <div v-if="groupVariantInfo" class="flex items-center gap-2 py-1">
             <span class="text-small text-text-muted">{{ groupVariantInfo.label }}</span>
-            <select
-              class="input-base min-h-6 max-w-60 px-1.5 py-0.5 text-small"
+            <WorkbenchSelect
+              size="sm"
+              class="max-w-60 text-small"
               :id="inputId + '-variant'"
               :aria-label="groupVariantInfo.label"
               :aria-invalid="variantErrorId ? true : undefined"
               :aria-describedby="variantErrorId"
-              :value="groupVariantInfo.currentKey ?? ''"
+              :model-value="groupVariantInfo.currentKey ?? ''"
+              :options="groupVariantInfo.options"
+              :placeholder="groupVariantInfo.optional ? '未设置' : undefined"
               :disabled="interactionsDisabled"
-              @change="onGroupVariantSelect"
-            >
-              <option v-if="groupVariantInfo.optional" value="">未设置</option>
-              <option
-                v-for="opt in groupVariantInfo.options"
-                :key="opt.value"
-                :value="opt.value"
-                :disabled="opt.disabled"
-              >
-                {{ opt.label }}
-              </option>
-            </select>
+              @update:model-value="onGroupVariantSelect"
+            />
           </div>
           <SchemaNode
             v-for="(child, key) in visibleGroupChildren"
@@ -1038,26 +1031,19 @@ function onUnionSelect(event: Event) {
       <div v-else>
         <div v-if="groupVariantInfo" class="flex items-center gap-2 py-1">
           <span class="text-small text-text-muted">{{ groupVariantInfo.label }}</span>
-          <select
-            class="input-base min-h-6 max-w-60 px-1.5 py-0.5 text-small"
+          <WorkbenchSelect
+            size="sm"
+            class="max-w-60 text-small"
             :id="inputId + '-variant'"
             :aria-label="groupVariantInfo.label"
             :aria-invalid="variantErrorId ? true : undefined"
             :aria-describedby="variantErrorId"
-            :value="groupVariantInfo.currentKey ?? ''"
+            :model-value="groupVariantInfo.currentKey ?? ''"
+            :options="groupVariantInfo.options"
+            :placeholder="groupVariantInfo.optional ? '未设置' : undefined"
             :disabled="interactionsDisabled"
-            @change="onGroupVariantSelect"
-          >
-            <option v-if="groupVariantInfo.optional" value="">未设置</option>
-            <option
-              v-for="opt in groupVariantInfo.options"
-              :key="opt.value"
-              :value="opt.value"
-              :disabled="opt.disabled"
-            >
-              {{ opt.label }}
-            </option>
-          </select>
+            @update:model-value="onGroupVariantSelect"
+          />
         </div>
         <SchemaNode
           v-for="(child, key) in visibleGroupChildren"
@@ -1291,11 +1277,17 @@ function onUnionSelect(event: Event) {
             </button>
           </div>
         </div>
-        <select :id="inputId" :aria-invalid="errorId ? true : undefined" :aria-describedby="errorId" class="input-base min-h-6 max-w-60 px-1.5 py-0.5 text-small" :value="activeUnionIdx" :disabled="interactionsDisabled" @change="onUnionSelect">
-          <option v-for="(opt, idx) in unionOptions" :key="idx" :value="idx">
-            {{ getUnionOptionLabel(opt, idx) }}
-          </option>
-        </select>
+        <WorkbenchSelect
+          :id="inputId"
+          :aria-invalid="errorId ? true : undefined"
+          :aria-describedby="errorId"
+          size="sm"
+          class="max-w-60 text-small"
+          :model-value="String(activeUnionIdx)"
+          :options="unionOptions.map((option, index) => ({ value: String(index), label: getUnionOptionLabel(option, index) }))"
+          :disabled="interactionsDisabled"
+          @update:model-value="onUnionSelect"
+        />
       </div>
       <SchemaNode
         v-if="activeUnionNode"

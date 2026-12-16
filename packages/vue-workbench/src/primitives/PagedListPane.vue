@@ -1,5 +1,6 @@
 <script setup lang="ts" generic="TItem">
 import { computed, onMounted } from "vue";
+import WorkbenchSelect from "./WorkbenchSelect.vue";
 import WorkbenchEmptyState from "./WorkbenchEmptyState.vue";
 
 const props = withDefaults(defineProps<{
@@ -92,8 +93,8 @@ function goToPage(page: number) {
   if (next !== props.page) emit("update:page", next);
 }
 
-function changePageSize(event: Event) {
-  const pageSize = Number((event.target as HTMLSelectElement).value);
+function changePageSize(value: string) {
+  const pageSize = Number(value);
   if (!validPageSizeOptions.value.includes(pageSize)) return;
   writeStoredPageSize(pageSize);
   emit("update:pageSize", pageSize);
@@ -125,9 +126,15 @@ onMounted(() => {
         </div>
       </div>
       <div class="flex items-center gap-2">
-        <select class="input-base h-7 px-1.5 py-0.5 text-small" :value="normalizedPageSize" :disabled="loading" @change="changePageSize">
-          <option v-for="option in validPageSizeOptions" :key="option" :value="option">{{ option }} / 页</option>
-        </select>
+        <WorkbenchSelect
+          aria-label="每页条目数"
+          size="sm"
+          class="h-7 text-small"
+          :model-value="String(normalizedPageSize)"
+          :options="validPageSizeOptions.map(value => ({ value: String(value), label: `${value} / 页` }))"
+          :disabled="loading"
+          @update:model-value="changePageSize"
+        />
         <slot name="actions" />
       </div>
     </div>

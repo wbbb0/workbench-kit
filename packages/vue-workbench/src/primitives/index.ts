@@ -17,6 +17,7 @@ export { default as WorkbenchFormField } from "./WorkbenchFormField.vue";
 export { default as WorkbenchMultiSelect } from "./WorkbenchMultiSelect.vue";
 export type { WorkbenchMultiSelectOption } from "./multiSelectTypes.js";
 export { default as WorkbenchSelect } from "./WorkbenchSelect.vue";
+export type { WorkbenchSelectOption, WorkbenchSelectOptionLoader, WorkbenchSelectAction } from "./selectTypes.js";
 export { default as WorkbenchTextInput } from "./WorkbenchTextInput.vue";
 export { default as WorkbenchButton } from "./WorkbenchButton.vue";
 export { default as WorkbenchSplitButton } from "./WorkbenchSplitButton.vue";

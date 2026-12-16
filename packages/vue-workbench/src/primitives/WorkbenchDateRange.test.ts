@@ -1,3 +1,4 @@
+import { chooseSelect, openSelect } from "../../../../tests/selectInteractions";
 import { mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
 import WorkbenchDateRange from "./WorkbenchDateRange.vue";
@@ -30,7 +31,7 @@ describe("WorkbenchDateRange", () => {
       props: { modelValue: old, presets },
     });
     expect(wrapper.find('input[type="date"]').exists()).toBe(false);
-    await wrapper.get("select").setValue("preset:day");
+    await chooseSelect(wrapper.get("[data-workbench-select]"), "preset:day");
     expect(wrapper.emitted("update:modelValue")).toEqual([[next]]);
   });
 
@@ -61,12 +62,12 @@ describe("WorkbenchDateRange", () => {
       },
     });
 
-    const select = wrapper.get<HTMLSelectElement>("select");
+    const select = wrapper.get<HTMLButtonElement>("[data-workbench-select]");
     expect(select.element.value).toBe("preset:month");
-    await select.setValue("preset:today");
+    await chooseSelect(select, "preset:today");
     expect(wrapper.emitted("update:selection")).toEqual([[{ kind: "preset", key: "today" }]]);
     await wrapper.setProps({ selection: { kind: "preset", key: "today" } });
-    await select.setValue("custom");
+    await chooseSelect(select, "custom");
     const from = wrapper.get<HTMLInputElement>('input[type="date"]');
     expect(from.element.value).toBe(today);
     await from.trigger("keydown", { key: "Enter" });
@@ -77,7 +78,7 @@ describe("WorkbenchDateRange", () => {
     expect(wrapper.emitted("update:modelValue")).toBeUndefined();
     await wrapper.setProps({ selection: { kind: "custom", ...modelValue } });
     expect(select.element.value).toBe("custom");
-    expect(wrapper.get("button").attributes("disabled")).toBeDefined();
+    expect(wrapper.get("button:not([data-workbench-select])").attributes("disabled")).toBeDefined();
   });
 
   it("shows an unbounded preset while the calendar date is unavailable", async () => {
@@ -91,10 +92,11 @@ describe("WorkbenchDateRange", () => {
       },
     });
 
-    expect(wrapper.get('option[value="preset:7d"]').attributes("disabled")).toBeDefined();
-    expect(wrapper.get('option[value="preset:all"]').attributes("disabled")).toBeUndefined();
-    const select = wrapper.get<HTMLSelectElement>("select");
-    await select.setValue("preset:all");
+    const select = wrapper.get<HTMLButtonElement>("[data-workbench-select]");
+    const popup = await openSelect(select);
+    expect(popup.querySelector<HTMLButtonElement>('[data-option-value="preset:7d"]')?.disabled).toBe(true);
+    expect(popup.querySelector<HTMLButtonElement>('[data-option-value="preset:all"]')?.disabled).toBe(false);
+    await chooseSelect(select, "preset:all");
     expect(wrapper.emitted("update:selection")).toEqual([[{ kind: "preset", key: "all" }]]);
     expect(wrapper.emitted("update:modelValue")).toBeUndefined();
     await wrapper.setProps({ selection: { kind: "preset", key: "all" } });
@@ -112,14 +114,14 @@ describe("WorkbenchDateRange", () => {
         selection: { kind: "preset", key: "7d" },
       },
     });
-    const select = wrapper.get<HTMLSelectElement>("select");
+    const select = wrapper.get<HTMLButtonElement>("[data-workbench-select]");
     expect(select.element.value).toBe("preset:7d");
-    await select.setValue("custom");
+    await chooseSelect(select, "custom");
     await wrapper.get('input[type="date"]').setValue("2025-12-31");
     await wrapper.setProps({ selection: { kind: "preset", key: "month" } });
     expect(select.element.value).toBe("preset:month");
     expect(wrapper.find('input[type="date"]').exists()).toBe(false);
-    await select.setValue("custom");
+    await chooseSelect(select, "custom");
     const from = wrapper.get<HTMLInputElement>('input[type="date"]');
     expect(from.element.value).toBe(modelValue.start);
     await wrapper.setProps({ selection: { kind: "custom", start: "2026-01-06", end: today } });

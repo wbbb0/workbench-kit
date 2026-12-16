@@ -7,7 +7,12 @@ const props = withDefaults(defineProps<{
   anchor: HTMLElement;
   label: string;
   autofocus?: boolean;
-}>(), { autofocus: true });
+  id?: string;
+  menuClass?: string;
+  focusSearch?: boolean;
+  matchAnchorWidth?: boolean;
+  returnTabToAnchor?: boolean;
+}>(), { autofocus: true, focusSearch: true });
 const emit = defineEmits<{ close: [] }>();
 
 const surface = useTemplateRef<HTMLDivElement>("surface");
@@ -42,8 +47,9 @@ function position() {
 
   element.style.maxWidth = `${availableWidth}px`;
   element.style.maxHeight = `${availableHeight}px`;
-  const { width, height } = element.getBoundingClientRect();
   const anchor = props.anchor.getBoundingClientRect();
+  if (props.matchAnchorWidth) element.style.minWidth = `${Math.min(anchor.width, availableWidth)}px`;
+  const { width, height } = element.getBoundingClientRect();
   const top = anchor.bottom + gap + height <= viewportBottom || anchor.top - gap - height < viewportTop
     ? anchor.bottom + gap
     : anchor.top - gap - height;
@@ -76,6 +82,19 @@ function handleOutside(event: Event) {
   close(true);
 }
 
+function handleTab(event: KeyboardEvent) {
+  if (!props.returnTabToAnchor || event.key !== "Tab" || event.defaultPrevented) return;
+  const element = surface.value;
+  if (!element) return;
+  const stops = [...element.querySelectorAll<HTMLElement>("button, input, a[href], select, textarea, [tabindex]")]
+    .filter(target => !target.matches(":disabled") && target.tabIndex >= 0 && target.getClientRects().length > 0);
+  const index = stops.indexOf(document.activeElement as HTMLElement);
+  const next = index + (event.shiftKey ? -1 : 1);
+  if (index >= 0 && stops[next]) return;
+  close(false);
+  props.anchor.focus({ preventScroll: true });
+}
+
 function handleKeys(event: KeyboardEvent) {
   if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
   const path = event.composedPath();
@@ -103,7 +122,7 @@ onMounted(() => {
   view?.visualViewport?.addEventListener("scroll", schedulePosition);
   if (!element.contains(document.activeElement)) {
     const preferred = props.autofocus && (
-      element.querySelector<HTMLElement>("[data-workbench-focus-search] input:not(:disabled)")
+      (props.focusSearch ? element.querySelector<HTMLElement>("[data-workbench-focus-search] input:not(:disabled)") : null)
       ?? element.querySelector<HTMLElement>("[data-workbench-autofocus]:not(:disabled)")
     );
     const firstOption = preferred && preferred.querySelector<HTMLElement>("[role='option'][tabindex='0']");
@@ -142,12 +161,15 @@ onBeforeUnmount(() => {
 <template>
   <Teleport :to="document.body">
     <div
+      :id="id"
       ref="surface"
       role="dialog"
       :aria-label="label"
       tabindex="-1"
       class="workbench-popover fixed flex min-h-0 flex-col overflow-auto overscroll-contain rounded-md border border-border-default bg-surface-elevated text-text-primary"
+      :class="menuClass"
       :style="{ zIndex: WORKBENCH_RUNTIME_LAYERS.menuHost }"
+      @keydown="handleTab"
     >
       <slot />
     </div>

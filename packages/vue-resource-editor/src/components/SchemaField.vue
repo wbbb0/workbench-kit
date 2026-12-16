@@ -4,6 +4,7 @@
  * Emits "update" with the new value whenever the user changes the input.
  */
 import { computed, useId } from "vue";
+import { WorkbenchSelect, type WorkbenchSelectOption } from "@workbench-kit/vue-workbench";
 import { resolveNumberAlternative } from "@workbench-kit/schema";
 import SchemaNumberInput from "./SchemaNumberInput.vue";
 import SchemaSecretInput from "./SchemaSecretInput.vue";
@@ -46,7 +47,8 @@ const displayedValue = computed(() => {
   if (props.modelValue !== undefined) {
     return props.modelValue;
   }
-  if (props.defaultPresentation === "placeholder") return undefined;
+  // 复选框组没有占位输入区。显示和增减选项都要以生效集合为基准。
+  if (props.defaultPresentation === "placeholder" && props.schema.kind !== "enum-set") return undefined;
   if (props.inherited !== undefined) {
     return props.inherited;
   }
@@ -73,14 +75,18 @@ function onBoolChange(e: Event) {
   emit("update:modelValue", (e.target as HTMLInputElement).checked);
 }
 
-function onEnumChange(e: Event) {
-  emit("update:modelValue", (e.target as HTMLSelectElement).value);
-}
-
-function onDynamicRefChange(e: Event) {
-  const value = (e.target as HTMLSelectElement).value;
-  emit("update:modelValue", value || undefined);
-}
+const enumOptions = computed<WorkbenchSelectOption[]>(() => {
+  const values = props.schema.values ?? [];
+  const choices: WorkbenchSelectOption[] = values.map(value => ({
+    value: String(value),
+    label: props.schema.valueLabels?.[String(value)] ?? String(value),
+  }));
+  const current = displayedValue.value;
+  if (current !== undefined && !values.includes(current)) {
+    choices.unshift({ value: String(current), label: `${current}（不支持）`, disabled: true });
+  }
+  return choices;
+});
 
 function toggleEnumValue(value: unknown, checked: boolean) {
   const selected = new Set(
@@ -235,40 +241,20 @@ const readOnlyMultiline = computed(() => {
     </label>
   </fieldset>
   <!-- enum -->
-  <select
+  <WorkbenchSelect
+    v-else-if="schema.kind === 'enum'"
     :id="inputId"
     :aria-invalid="errorId ? true : undefined"
     :aria-describedby="errorId"
-    v-else-if="schema.kind === 'enum'"
-    class="input-base h-6 max-w-60 px-1.5 py-0.5"
-    :value="displayedValue !== undefined ? String(displayedValue) : ''"
-    :placeholder="
-      defaultPresentation === 'placeholder' ? placeholder : undefined
-    "
+    :aria-labelledby="labelId"
+    size="sm"
+    class="max-w-60"
+    :model-value="displayedValue === undefined ? undefined : String(displayedValue)"
+    :options="enumOptions"
+    :placeholder="defaultPresentation === 'placeholder' ? placeholder : undefined"
     :disabled="disabled"
-    @change="onEnumChange"
-  >
-    <option v-if="defaultPresentation === 'placeholder'" value="">
-      {{ placeholder }}
-    </option>
-    <option
-      v-if="
-        displayedValue !== undefined &&
-        !(schema.values ?? []).includes(displayedValue)
-      "
-      :value="String(displayedValue)"
-      disabled
-    >
-      {{ displayedValue }}（不支持）
-    </option>
-    <option
-      v-for="opt in schema.values"
-      :key="String(opt)"
-      :value="String(opt)"
-    >
-      {{ schema.valueLabels?.[String(opt)] ?? opt }}
-    </option>
-  </select>
+    @update:model-value="emit('update:modelValue', $event)"
+  />
 
   <!-- literal (read-only display) -->
   <span
@@ -319,28 +305,21 @@ const readOnlyMultiline = computed(() => {
 
   <!-- string with dynamicRef — dropdown populated from API -->
   <template v-else-if="schema.kind === 'string' && schema.dynamicRef">
-    <select
+    <WorkbenchSelect
+      v-if="dynamicOptions !== null && !dynamicOptionsError"
       :id="inputId"
       :aria-invalid="errorId ? true : undefined"
       :aria-describedby="errorId"
-      v-if="dynamicOptions !== null && !dynamicOptionsError"
-      class="input-base h-6 max-w-60 px-1.5 py-0.5"
-      :value="currentStringValue()"
+      :aria-labelledby="labelId"
+      size="sm"
+      class="max-w-60"
+      :model-value="currentStringValue()"
+      :options="dynamicOptions"
+      :placeholder="schema.optional ? '—' : '请选择'"
+      :include-placeholder="schema.optional"
       :disabled="disabled"
-      @change="onDynamicRefChange"
-    >
-      <option
-        v-if="!schema.optional && !currentStringValue()"
-        value=""
-        disabled
-      >
-        请选择
-      </option>
-      <option v-if="schema.optional" value="">—</option>
-      <option v-for="opt in dynamicOptions" :key="opt" :value="opt">
-        {{ opt }}
-      </option>
-    </select>
+      @update:model-value="emit('update:modelValue', $event || undefined)"
+    />
     <span v-else-if="dynamicOptionsError" class="text-ui text-text-muted">
       <textarea
         :id="inputId"

@@ -4,9 +4,12 @@ import {
   useScopedDialog,
   WorkbenchRoot,
   WorkbenchShell,
+  WorkbenchSelect,
+  SchemaSectionForm,
+  SchemaSettingsPage,
   WorkbenchTabStrip,
 } from "@workbench-kit/vue";
-import type { ActivationPolicy as ExportedPolicy } from "@workbench-kit/vue";
+import type { ActivationPolicy as ExportedPolicy, WorkbenchSelectAction, WorkbenchSelectOption } from "@workbench-kit/vue";
 
 type AssertAssignable<To, _From extends To> = true;
 type WorkbenchRootProps = InstanceType<typeof WorkbenchRoot>["$props"];
@@ -29,5 +32,12 @@ export const consumerComponents = {
   useScopedDialog,
   WorkbenchRoot,
   WorkbenchShell,
+  WorkbenchSelect,
+  SchemaSectionForm,
+  SchemaSettingsPage,
   WorkbenchTabStrip,
 };
+
+export const selectConsumers = { WorkbenchSelect, SchemaSectionForm, SchemaSettingsPage };
+export const selectOptions: WorkbenchSelectOption[] = ["alpha", { value: "beta", group: "test" }];
+export const selectActions: WorkbenchSelectAction[] = [{ id: "new", label: "新建" }];
