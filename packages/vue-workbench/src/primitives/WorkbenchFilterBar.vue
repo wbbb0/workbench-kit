@@ -69,34 +69,39 @@ onDeactivated(close);
 <template>
   <div class="flex min-w-0 flex-wrap items-end gap-2">
     <slot name="leading" />
-    <WorkbenchButton
-      v-for="item in pinned"
-      :key="item.key"
-      :icon="ChevronDown"
-      icon-position="end"
-      class="max-w-full"
-      :aria-label="
-        item.label + '：' + (selected.get(item.key)?.label ?? item.pinnedLabel)
-      "
-      aria-haspopup="dialog"
-      @click="open($event, item.key)"
-      ><span class="truncate">{{
-        selected.get(item.key)?.label ?? item.pinnedLabel
-      }}</span></WorkbenchButton
+    <div
+      v-if="fields.length || pinned.length || chips.length"
+      class="flex min-w-0 flex-wrap items-end gap-2 [&>button]:min-h-8"
     >
-    <WorkbenchButton
-      v-if="fields.length"
-      :icon="Plus"
-      label="添加筛选"
-      aria-haspopup="dialog"
-      @click="open($event)"
-    />
-    <WorkbenchButton
-      v-if="chips.length"
-      variant="ghost"
-      label="清除筛选"
-      @click="emit('clear')"
-    />
+      <WorkbenchButton
+        v-for="item in pinned"
+        :key="item.key"
+        :icon="ChevronDown"
+        icon-position="end"
+        class="max-w-full"
+        :aria-label="
+          item.label + '：' + (selected.get(item.key)?.label ?? item.pinnedLabel)
+        "
+        aria-haspopup="dialog"
+        @click="open($event, item.key)"
+        ><span class="truncate">{{
+          selected.get(item.key)?.label ?? item.pinnedLabel
+        }}</span></WorkbenchButton
+      >
+      <WorkbenchButton
+        v-if="fields.length"
+        :icon="Plus"
+        label="添加筛选"
+        aria-haspopup="dialog"
+        @click="open($event)"
+      />
+      <WorkbenchButton
+        v-if="chips.length"
+        variant="ghost"
+        label="清除筛选"
+        @click="emit('clear')"
+      />
+    </div>
     <slot name="trailing" />
     <div
       v-if="chips.length"

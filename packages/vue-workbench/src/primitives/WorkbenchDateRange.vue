@@ -120,13 +120,13 @@ function applyRange() {
       />
     </WorkbenchFormField>
     <div v-if="showDates" class="flex min-w-0 flex-wrap items-end gap-2">
-      <WorkbenchFormField label="开始日期" class="min-w-0 flex-[1_1_8rem]">
+      <WorkbenchFormField label="开始日期" class="w-36 min-w-0 flex-[1_1_8rem]">
         <input v-model="draft.start" class="input-base min-h-8" type="date" :min="min" :max="max" :disabled="disabled" @keydown.enter.prevent="applyRange" />
       </WorkbenchFormField>
-      <WorkbenchFormField label="结束日期" class="min-w-0 flex-[1_1_8rem]">
+      <WorkbenchFormField label="结束日期" class="w-36 min-w-0 flex-[1_1_8rem]">
         <input v-model="draft.end" class="input-base min-h-8" type="date" :min="min" :max="max" :disabled="disabled" @keydown.enter.prevent="applyRange" />
       </WorkbenchFormField>
-      <WorkbenchButton label="应用日期" size="sm" :disabled="!canApply" @click="applyRange" />
+      <WorkbenchButton label="应用日期" size="sm" class="min-h-8" :disabled="!canApply" @click="applyRange" />
     </div>
   </div>
 </template>
