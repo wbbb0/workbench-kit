@@ -9,7 +9,6 @@ export type { WorkbenchChartKind, WorkbenchChartPoint, WorkbenchChartSeries, Wor
 export { default as WorkbenchCursorPager } from "./WorkbenchCursorPager.vue";
 export { default as WorkbenchDataTable } from "./WorkbenchDataTable.vue";
 export { default as WorkbenchDateRange } from "./WorkbenchDateRange.vue";
-export type { WorkbenchDateRangePreset, WorkbenchDateRangeValue } from "./dateRangeTypes.js";
 export { default as WorkbenchDialog } from "./WorkbenchDialog.vue";
 export { default as WorkbenchDisclosure } from "./WorkbenchDisclosure.vue";
 export { default as WorkbenchEmptyState } from "./WorkbenchEmptyState.vue";
@@ -58,3 +57,11 @@ export { default as WorkbenchActionToolbar } from "./WorkbenchActionToolbar.vue"
 export type { WorkbenchToolbarAction } from "./actionToolbarTypes.js";
 export { default as WorkbenchTaskList } from "./WorkbenchTaskList.vue";
 export type { WorkbenchTaskItem, WorkbenchTaskStatus } from "./taskListTypes.js";
+export * from "./dateRangeTypes.js";
+export * from "./filterTypes.js";
+export * from "./optionPickerTypes.js";
+export { default as WorkbenchFilterBar } from "./WorkbenchFilterBar.vue";
+export { default as WorkbenchFilterChip } from "./WorkbenchFilterChip.vue";
+export { default as WorkbenchOptionPicker } from "./WorkbenchOptionPicker.vue";
+export { default as WorkbenchPopover } from "./WorkbenchPopover.vue";
+export { default as WorkbenchSearchInput } from "./WorkbenchSearchInput.vue";

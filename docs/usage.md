@@ -60,6 +60,31 @@ Run `npm install` to create the application's lockfile. On subsequent clean chec
 - `WorkbenchValueBar` 接收 `value` 与 `max`，可通过 `label` 展示已格式化的值。`null` 表示缺少样本。
 - `WorkbenchDataTable` 的可选列属性 `sortable` 展示排序控件，通过 `v-model:sort` 接收 `{ key, direction }`。通过 `hideWhenNarrow` 省去窄容器中的列，阈值默认 `600` 像素，可经 `narrow-breakpoint` 调整。`WorkbenchCursorPager` 展示 `has-previous`、`has-next`、`page-label` 和 `loading` 对应的分页控件，并发出 `previous` 或 `next`。宿主保留分页游标和已加载数据。
 
+## 日期与条件筛选
+
+`WorkbenchDateRange` 可额外传入 `v-model:selection`，显式区分 `{ kind: "preset", key }` 与 `{ kind: "custom", start, end }`。该模式只提交 `update:selection`，仍传入的 `model-value` 为自定义草稿提供起止日期。预设 `value: null` 表示无界，业务查询由宿主解释。未传 `selection` 时继续按闭区间匹配，禁用无界选项。`createDateRangePresets({ today, presets: ["today", "yesterday", "7d", "30d", "month", "all"] })` 按传入的日历日期和顺序生成常用选项。
+
+`WorkbenchFilterBar` 受控显示 `fields` 与 `filters`。两者用唯一的字符串 `key` 关联。每个生效条件提供 `value` 和 `label`，没有对应字段的条件只能移除。可单独用 `WorkbenchFilterChip` 提供编辑和移除两处操作。
+
+```vue
+<WorkbenchFilterBar
+  :fields="fields"
+  :filters="filters"
+  @change="setFilter"
+  @remove="removeFilter"
+  @clear="clearAdditional"
+>
+  <template #leading><slot name="date" /></template>
+  <template #trailing><slot name="summary" /></template>
+</WorkbenchFilterBar>
+```
+
+- 字段声明 `{ key, label, options }` 或 `{ key, label, loadOptions }`，可启用 `searchable`。配置 `pinnedLabel` 的字段常驻，并可独立恢复空值。宿主处理 `change(key, option)`、`remove(key)` 和 `clear()`，清除附加条件时保留常驻字段。
+- `WorkbenchOptionPicker` 使用字符串单选或字符串数组多选。选项需有唯一的 `value` 和展示用的 `label`，可带 `description`、`group`、`icon`、`disabled`。可用 `#option="{ option, selected }"` 定制内容。跨页或搜索时可通过 `selectedOptions` 提供已选项的独立显示信息。
+- `loadOptions({ query, cursor, signal })` 返回包含 `items` 和可选 `nextCursor` 的 Promise。加载器应传递取消信号。内部的 `useOptionSource` 会丢弃过期回执，按值去重，允许重试失败页，空页带游标时仍可续查。单独使用 `WorkbenchSearchInput` 时，`v-model` 跟随输入，`search` 默认防抖 300 毫秒，回车立即提交，清空时发出空查询。
+- `WorkbenchPopover` 通过 `v-if` 挂载，传入 `anchor` 元素和 `label`，监听 `close` 卸载。浮层按可视区域定位，支持外部关闭、Esc 和锚点焦点恢复。
+- `useCursorPagination(() => scopeKey)` 提供 `cursor`、`page`、`hasPrevious` 及 `next(cursor)`、`previous()`、`reset()`。范围键需包含影响游标的筛选和排序，排除当前游标本身，范围变化同步回到第一页。
+
 ## Styles And Themes
 
 The kit declares its CSS layer order in both its global styles and its layered component styles. Nuxt SSR consumers can use the CSS imports below without adding a layer declaration to their app head.

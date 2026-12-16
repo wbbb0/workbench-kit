@@ -12,6 +12,7 @@ import {
   canStartPointerDrag,
   usePointerDrag,
 } from "../composables/usePointerDrag";
+import { containsFocusRegion } from "../runtime/focusRegions.js";
 import { resolveWindowSizing } from "./windowSizing";
 import type {
   WorkbenchWindowBounds,
@@ -601,7 +602,7 @@ const containFocus = computed(
 );
 function focusWithin() {
   const panel = surfaceRef.value;
-  if (containFocus.value && panel && !panel.contains(document.activeElement))
+  if (containFocus.value && panel && !containsFocusRegion(panel, panel.ownerDocument.activeElement))
     panel.focus();
 }
 function trapTab(event: KeyboardEvent) {

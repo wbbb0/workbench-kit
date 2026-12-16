@@ -9,3 +9,5 @@ export type {
 } from "./usePointerDrag.js";
 export * from "./useCollectionSelection.js";
 export * from "./useMarqueeSelection.js";
+export * from "./useCursorPagination.js";
+export * from "./useOptionSource.js";

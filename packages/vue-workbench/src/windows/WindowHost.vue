@@ -116,7 +116,7 @@ function handleBackdropClick() {
 }
 
 function handleWindowKeydown(event: KeyboardEvent) {
-  if (event.key !== "Escape") {
+  if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.keyCode === 229) {
     return;
   }
 
