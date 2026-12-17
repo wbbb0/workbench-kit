@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watchEffect } from "vue";
 import { FileText, Image as ImageIcon, File, Folder, FolderOpen, ChevronDown, ChevronRight } from "@lucide/vue";
 import { TreeNodeShell } from "@workbench-kit/vue-workbench";
 import type { LocalFileItem } from "./types";
+import type { FileLocation } from "./operations.js";
+import type { FileWorkspaceDrag } from "./composables/useFileWorkspaceDrag.js";
+import FileWorkspaceDropHint from "./FileWorkspaceDropHint.vue";
 
 defineOptions({ name: "WorkspaceFileTree" });
 defineSlots<{ actions?: (props: { item: LocalFileItem }) => unknown; directoryEnd?: (props: { item: LocalFileItem }) => unknown; meta?: (props: { item: LocalFileItem }) => unknown }>();
@@ -27,6 +30,9 @@ const props = withDefaults(defineProps<{
   /** 默认关闭；拖放内容由调用方设置/读取。 */
   draggable?: boolean;
   dropEnabled?: boolean;
+  workspaceDrag?: FileWorkspaceDrag;
+  /** 当前层的父目录，子层递归沿用 rootId 并更新 path。 */
+  dropLocation?: FileLocation;
   touchDensity?: boolean;
   /** 可选紧凑行高；触摸密度开启时仍保留较大点击区域。 */
   compact?: boolean;
@@ -54,6 +60,35 @@ const emit = defineEmits<{
 const expandedSet = computed(() => new Set(props.expandedPaths));
 const selectedSet = computed(() => new Set(props.selectedPaths));
 const indeterminateSet = computed(() => new Set(props.indeterminatePaths));
+const dropArea = ref<HTMLElement | null>(null);
+const dropItems = computed(() => new Map(props.items.map(item => [item.path, item])));
+
+function itemDropLocation(item: LocalFileItem): FileLocation | null {
+  if (!props.dropLocation) return null;
+  if (item.kind === "directory") return { rootId: props.dropLocation.rootId, path: item.path };
+  return props.depth > 0 ? props.dropLocation : null;
+}
+
+function resolveDrop(element: Element) {
+  if (!props.dropLocation) return null;
+  if (element === dropArea.value && props.depth > 0) return { target: props.dropLocation };
+  const row = element.closest(".tree-shell-header")?.parentElement;
+  if (row?.parentElement !== dropArea.value) return null;
+  const path = row?.dataset.fileTreeDropPath;
+  const item = path === undefined ? undefined : dropItems.value.get(path);
+  const target = item ? itemDropLocation(item) : null;
+  if (!item || !target) return null;
+  return {
+    target,
+    expand: item.kind === "directory" && !expandedSet.value.has(item.path)
+      ? () => { if (!expandedSet.value.has(item.path)) emit("toggleDirectory", item.path); }
+      : undefined
+  };
+}
+
+watchEffect(onCleanup => {
+  if (props.workspaceDrag && dropArea.value) onCleanup(props.workspaceDrag.register(dropArea.value, resolveDrop));
+});
 
 function itemIcon(item: LocalFileItem) {
   if (/\.(png|jpe?g|gif|webp|svg|bmp)$/i.test(item.name)) {
@@ -76,15 +111,23 @@ function forwardToggleSelection(item: LocalFileItem, selected: boolean) {
 </script>
 
 <template>
-  <div class="flex w-max min-w-full flex-col gap-0.5">
+  <div ref="dropArea" class="flex w-max min-w-full flex-col gap-0.5" :class="{
+    'file-tree-workspace-drop':workspaceDrag,
+    'file-tree-level-blocked':workspaceDrag?.effectFor(depth > 0 ? dropLocation ?? null : null) === 'none'
+  }">
     <template v-for="item in items" :key="item.path">
       <TreeNodeShell
         :draggable="draggable"
-        :class="{ 'file-tree-touch': touchDensity }"
+        :data-file-tree-drop-path="workspaceDrag ? item.path : undefined"
+        :class="{
+          'file-tree-touch':touchDensity,
+          'file-tree-drop-blocked':workspaceDrag?.effectFor(itemDropLocation(item)) === 'none',
+          'file-tree-drop-target':item.kind === 'directory' && workspaceDrag?.isTarget(itemDropLocation(item))
+        }"
         @contextmenu="context(item,$event)"
         @dragstart.stop="emit('dragItem', item, $event)"
-        @dragover="dropEnabled && item.kind === 'directory' && $event.preventDefault()"
-        @drop="dropEnabled && item.kind === 'directory' && ($event.preventDefault(), $event.stopPropagation(), emit('dropItem',item,$event))"
+        @dragover="!workspaceDrag && dropEnabled && item.kind === 'directory' && $event.preventDefault()"
+        @drop="!workspaceDrag && dropEnabled && item.kind === 'directory' && ($event.preventDefault(), $event.stopPropagation(), emit('dropItem',item,$event))"
         :collapsible="item.kind === 'directory' && !directoryNavigation"
         :expanded="expandedSet.has(item.path)"
         :selected="selectionMode === 'single' && selectedPath === item.path"
@@ -137,6 +180,8 @@ function forwardToggleSelection(item: LocalFileItem, selected: boolean) {
               :selected-paths="selectedPaths"
               :indeterminate-paths="indeterminatePaths"
               :depth="props.depth + 1"
+              :workspace-drag="workspaceDrag"
+              :drop-location="dropLocation && {rootId:dropLocation.rootId,path:item.path}"
               :draggable="draggable" :drop-enabled="dropEnabled" :touch-density="touchDensity" :compact="compact" :show-actions="showActions" :directory-navigation="directoryNavigation" :context-actions="contextActions"
               @drag-item="(item,event) => emit('dragItem',item,event)"
               @drop-item="(item,event) => emit('dropItem',item,event)"
@@ -154,9 +199,20 @@ function forwardToggleSelection(item: LocalFileItem, selected: boolean) {
         </template>
       </TreeNodeShell>
     </template>
+    <FileWorkspaceDropHint v-if="workspaceDrag" :drag="workspaceDrag" :owner="dropArea" />
   </div>
 </template>
 
 <style scoped>
 .file-tree-touch :deep(.tree-shell-header > button) { min-height:44px; }
+.file-tree-workspace-drop { row-gap: 10px; }
+.file-tree-level-blocked { cursor: not-allowed; }
+.file-tree-workspace-drop :deep(.tree-shell-header) { cursor: default; }
+.file-tree-drop-blocked > :deep(.tree-shell-header) { opacity:.42; cursor:not-allowed; }
+.file-tree-drop-blocked > :deep(.tree-shell-header button) { cursor:not-allowed; }
+.file-tree-drop-target > :deep(.tree-shell-header) {
+  outline: 2px solid var(--accent, #6789c6);
+  outline-offset: -2px;
+  background: var(--surface-selected, rgba(80,130,220,.18));
+}
 </style>

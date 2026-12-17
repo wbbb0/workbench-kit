@@ -211,6 +211,16 @@ onMounted(() => {
 
 `FileOperationsAdapter` 独立于现有 `FileWorkspaceClient`，可选用于上传、复制、移动、删除。共享包只定义请求/任务/冲突契约；API 路径、认证、root 配置、执行与权限不属于本包。
 
+### 共享文件拖放
+
+在工作区的上层调用一次 `useFileWorkspaceDrag()`。把同一个实例通过 `workspaceDrag` 传给 `FileTree` 和 `FileEntryList`。`dropLocation` 接收 `{ rootId, path }`，在树中表示当前层的父目录，在列表和网格中表示当前打开的目录。
+
+- 在 `dragItem` 或 `dragEntries` 监听器内同步调用 `drag.start(source, event)`。业务提供 `FileOperationSource`，其中包括来源位置和所拖动的条目。
+- 用 `effect(target, event, source, internal)` 根据位置权限、来源和修饰键返回 `copy`、`move` 或 `none`。库仅在能验证站内来源时提供 `source`，外部文件始终使用复制效果。可用 `describeTarget` 提供浮动提示中的路径。
+- 用 `onDrop(target, payload, mode, event)` 执行操作，可用 `onError` 处理读取目录等错误。站内 payload 包含来源，外部 payload 包含文件及目录条目。已接受的目录读取会独立完成，期间可以开始另一次拖动。Escape 结束当前拖动，`drag.cancel()` 和卸载也会取消尚未交付的读取结果。
+
+目录主体命中目录本身。列表或网格中的普通文件、行间和空白命中当前目录，树中的同级间隙命中父目录。树通过已有的 `toggleDirectory` 事件请求展开悬停的目录。原有通过 `dropEnabled` 和拖放事件接入的方式仍可使用。
+
 `useFilePicker().pick({directory:true})` 在支持 File System Access 的安全上下文浏览器中保留空目录；其它浏览器退回 `webkitdirectory`，该浏览器接口只返回文件，无法保留空目录。`readFileDrop` 使用目录 entry 递归读取并保留空目录。所有上传路径统一为相对路径，拒绝绝对路径和 `..`。
 
 `useFileClipboard` 每次调用独立，工作区需要共享剪贴板时在上层提供同一个实例。复制/剪切保存来源与条目快照；剪切成功后由业务调用 `clear()`，失败保留。内部拖放用 `writeFileDrag`，外部拖放和内部拖放通过 `useFileDrop` 区分；默认 copy，消费者可用 `dropEffect` 回调基于目标位置决定 move/copy/none。

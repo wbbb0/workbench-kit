@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, watchEffect } from "vue";
 import { File, Folder, MoreHorizontal, ArrowDown, ArrowUp } from "@lucide/vue";
 import { WorkbenchButton, usePointerDrag, useCollectionSelection, useMarqueeSelection } from "@workbench-kit/vue-workbench";
 import { FILE_WORKSPACE_DRAG_TYPE } from "./composables/useFileDrop.js";
-import type { FileWorkspaceEntry } from "./operations.js";
+import type { FileWorkspaceDrag } from "./composables/useFileWorkspaceDrag.js";
+import FileWorkspaceDropHint from "./FileWorkspaceDropHint.vue";
+import type { FileLocation, FileWorkspaceEntry } from "./operations.js";
 
 const props = withDefaults(defineProps<{
   entries: FileWorkspaceEntry[]; selectedPaths?: string[]; focusedPath?: string | null;
@@ -12,6 +14,8 @@ const props = withDefaults(defineProps<{
   compactBreakpoint?: number; draggable?: boolean; dropEnabled?: boolean;
   dropEffect?: (target: FileWorkspaceEntry | null, event: DragEvent) => "copy" | "move" | "none";
   dropHint?: string;
+  workspaceDrag?: FileWorkspaceDrag;
+  dropLocation?: FileLocation;
   /** 可选的列宽存储键；不配置时不访问localStorage。 */
   storageKey?: string;
 }>(), { selectedPaths: () => [], focusedPath: null, viewMode: "list", gridSize: 120, visibleColumns: () => ["size", "modifiedAt", "type"], compactBreakpoint: 640 });
@@ -36,6 +40,7 @@ const count = computed(() => Math.ceil(props.entries.length / columns.value));
 const start = computed(() => Math.max(0, Math.floor(scrollTop.value / cellHeight.value) - 6));
 const end = computed(() => Math.min(count.value, start.value + Math.ceil(height.value / cellHeight.value) + 12));
 const visible = computed(() => props.entries.slice(start.value * columns.value, end.value * columns.value).map((entry, i) => ({ entry, index: start.value * columns.value + i })));
+const visibleDropEntries = computed(() => new Map(visible.value.map(({ entry }) => [entry.path, entry])));
 const defaultSizes: Record<string,number> = { name:360,size:112,modifiedAt:160,type:112 };
 const sizes = reactive<Record<string, number>>({ ...defaultSizes });
 const config = [{key:"name",label:"名称",min:160},{key:"size",label:"大小",min:76},{key:"modifiedAt",label:"修改时间",min:112},{key:"type",label:"类型",min:88}];
@@ -103,16 +108,40 @@ function drag(entry: FileWorkspaceEntry,event: DragEvent) {
 }
 function acceptsDrag(event: DragEvent) { return !!event.dataTransfer && Array.from(event.dataTransfer.types).some(type => type === "Files" || type === FILE_WORKSPACE_DRAG_TYPE); }
 function targetFor(entry?: FileWorkspaceEntry | null) { return entry?.kind === "directory" ? entry : null; }
+function entryDropLocation(entry: FileWorkspaceEntry): FileLocation | null {
+  if (!props.dropLocation) return null;
+  return entry.kind === "directory" ? { rootId: props.dropLocation.rootId, path: entry.path } : props.dropLocation;
+}
+
+function resolveDrop(element: Element, event: DragEvent) {
+  const current = props.dropLocation;
+  if (!current || props.loading) return null;
+  if (element.closest(".file-list-header, .file-entry-actions, [data-column-resize], button, input, select, textarea")) return null;
+  const row = element.closest<HTMLElement>("[data-file-drop-path]");
+  const entry = row && visibleDropEntries.value.get(row.dataset.fileDropPath!);
+  if (!row || !entry) return { target: current };
+  const rect = row.getBoundingClientRect();
+  // 相邻单元各留 5px 给当前目录，虚拟行和卡片尺寸保持原样。
+  const y = event.clientY;
+  if (rect.height > 10 && y >= rect.top && y <= rect.bottom && (y < rect.top + 5 || y >= rect.bottom - 5)) return { target: current };
+  const target = entryDropLocation(entry);
+  return target ? { target, blocked: !!entry.disabledReason } : null;
+}
+
+watchEffect(onCleanup => {
+  if (props.workspaceDrag && scrollEl.value) onCleanup(props.workspaceDrag.register(scrollEl.value, resolveDrop));
+});
+
 function drop(entry: FileWorkspaceEntry | null,event: DragEvent) {
   dropTarget.value = null;
-  if (!props.dropEnabled || !acceptsDrag(event)) return;
+  if (props.workspaceDrag || !props.dropEnabled || !acceptsDrag(event)) return;
   event.preventDefault(); event.stopPropagation();
   const target = targetFor(entry);
   if (target?.disabledReason || props.dropEffect?.(target,event) === "none") return;
   emit("dropEntries",target,event);
 }
 function dragover(event: DragEvent, entry?: FileWorkspaceEntry) {
-  if (!props.dropEnabled || !event.dataTransfer || !acceptsDrag(event)) return;
+  if (props.workspaceDrag || !props.dropEnabled || !event.dataTransfer || !acceptsDrag(event)) return;
   const target = targetFor(entry);
   const mode = target?.disabledReason ? "none" : props.dropEffect?.(target,event) ?? "copy";
   event.preventDefault(); event.dataTransfer.dropEffect = mode;
@@ -154,19 +183,25 @@ watch([columns,cellHeight], async ([cols,cell],[oldCols,oldCell]) => { const ind
 watch(() => props.entries, async () => { await nextTick(); if(scrollEl.value) scrollTop.value = scrollEl.value.scrollTop; });
 </script>
 <template>
-  <div class="file-entry-panel flex min-h-0 min-w-0 flex-1 flex-col" :class="{ 'is-compact':compact }">
+  <div class="file-entry-panel flex min-h-0 min-w-0 flex-1 flex-col" :class="{ 'is-compact':compact, 'file-entry-dragging':workspaceDrag?.isActive(), 'file-entry-level-target':workspaceDrag?.isTarget(dropLocation ?? null, scrollEl) }">
     <div v-if="compact || selectionMode || lastPointerType === 'touch'" class="flex min-h-11 shrink-0 items-center justify-between gap-2 border-b border-border-default px-2">
       <span class="text-sm text-text-muted">{{ selectionMode ? `已选择 ${selectedPaths.length} 项` : `${entries.length} 个条目` }}</span>
       <div class="flex items-center gap-2"><WorkbenchButton v-if="selectionMode" @click="selection.all()">全选</WorkbenchButton><WorkbenchButton @click="selectionMode = !selectionMode">{{ selectionMode ? '完成' : '选择' }}</WorkbenchButton></div>
       <slot v-if="selectionMode" name="selection-actions" :selected-paths="selectedPaths" />
     </div>
-    <div ref="scrollEl" class="relative min-h-0 flex-1 overflow-auto outline-none" tabindex="0" role="listbox" aria-label="文件" aria-multiselectable="true" :aria-busy="loading" @scroll="scrollTop = ($event.target as HTMLElement).scrollTop" @keydown="keydown" @pointerdown="pointerDown" @dragover="dragover($event)" @dragleave="dragleave" @dragend="dropTarget = null" @drop="drop(null,$event)" @wheel.ctrl.prevent="emit('resizeGrid',$event.deltaY < 0 ? 8 : -8)">
+    <div ref="scrollEl" class="relative min-h-0 flex-1 overflow-auto outline-none" :class="{ 'file-entry-level-blocked':workspaceDrag?.effectFor(dropLocation ?? null, loading) === 'none' }" tabindex="0" role="listbox" aria-label="文件" aria-multiselectable="true" :aria-busy="loading" @scroll="scrollTop = ($event.target as HTMLElement).scrollTop" @keydown="keydown" @pointerdown="pointerDown" @dragover="dragover($event)" @dragleave="dragleave" @dragend="dropTarget = null" @drop="drop(null,$event)" @wheel.ctrl.prevent="emit('resizeGrid',$event.deltaY < 0 ? 8 : -8)">
       <div v-if="!compact && !grid" class="file-list-header sticky top-0 z-10 flex h-9 items-center border-b border-border-default bg-surface-panel text-xs text-text-muted" :style="{width:`${listWidth}px`}">
         <div class="grid pl-3" :style="{gridTemplateColumns:template}"><div v-for="column in activeColumns" :key="column.key" class="relative flex items-center pr-3"><button class="flex items-center gap-1" @click="emit('sort',column.key)">{{ column.label }}<component v-if="sortBy === column.key" :is="sortDesc ? ArrowDown : ArrowUp" :size="12" /></button><span data-column-resize class="absolute right-0 h-7 w-3 cursor-col-resize touch-none" @pointerdown.stop="columnDrag.start($event,{key:column.key,width:sizes[column.key]!})" /></div></div>
       </div>
       <div class="relative" :style="{height:`${count * cellHeight}px`,width:`${listWidth}px`}">
         <div class="absolute left-0 top-0 w-full" :style="{transform:`translateY(${start * cellHeight}px)`,display:grid?'grid':'block',gridTemplateColumns:grid?`repeat(${columns},minmax(0,1fr))`:undefined,columnGap:grid?'12px':undefined,paddingInline:grid?'12px':undefined}">
-          <div v-for="{entry} in visible" :key="entry.path" data-file-entry role="option" :aria-selected="selection.selected.value.has(entry.path)" :aria-disabled="!!entry.disabledReason" :title="entry.disabledReason || entry.openDisabledReason" :draggable="draggable && !compact && !entry.disabledReason && entry.draggable !== false" class="file-entry group relative flex min-w-0 items-center gap-2 border-b border-border-default px-3" :class="{'file-entry-selected':selection.selected.value.has(entry.path),'file-entry-focused':focusedPath === entry.path,'file-entry-grid':grid,'file-entry-drop-target':dropTarget?.path === entry.path}" :style="{height:`${cellHeight}px`}" @pointerdown="lastPointerType = $event.pointerType" @click="click(entry,$event)" @dblclick="lastPointerType !== 'touch' && open(entry)" @contextmenu="action(entry,$event)" @dragstart="drag(entry,$event)" @dragover.stop="dragover($event,entry)" @drop="drop(entry,$event)">
+          <div v-for="{entry} in visible" :key="entry.path" data-file-entry :data-file-drop-path="workspaceDrag ? entry.path : undefined" role="option" :aria-selected="selection.selected.value.has(entry.path)" :aria-disabled="!!entry.disabledReason" :title="entry.disabledReason || entry.openDisabledReason" :draggable="draggable && !compact && !entry.disabledReason && entry.draggable !== false" class="file-entry group relative flex min-w-0 items-center gap-2 border-b border-border-default px-3" :class="{
+            'file-entry-selected':selection.selected.value.has(entry.path),
+            'file-entry-focused':focusedPath === entry.path,
+            'file-entry-grid':grid,
+            'file-entry-drop-target':dropTarget?.path === entry.path || (entry.kind === 'directory' && workspaceDrag?.isTarget(entryDropLocation(entry), scrollEl)),
+            'file-entry-drop-blocked':workspaceDrag?.effectFor(entryDropLocation(entry), loading || !!entry.disabledReason) === 'none'
+          }" :style="{height:`${cellHeight}px`}" @pointerdown="lastPointerType = $event.pointerType" @click="click(entry,$event)" @dblclick="lastPointerType !== 'touch' && open(entry)" @contextmenu="action(entry,$event)" @dragstart="drag(entry,$event)" @dragover.stop="dragover($event,entry)" @drop="drop(entry,$event)">
             <input v-if="selectionMode" type="checkbox" :checked="selection.selected.value.has(entry.path)" :aria-label="`选择 ${entry.name}`" class="size-4 shrink-0" @click.stop="selection.select(entry.path,{additive:true})" @pointerdown.stop>
             <div v-if="compact || grid" class="shrink-0"><slot name="thumbnail" :entry="entry" :size="grid ? Math.max(96,gridSize) : 36"><component :is="entry.kind === 'directory' ? Folder : File" :size="grid?Math.max(48,gridSize/2):28" class="text-text-muted" /></slot></div>
             <div v-if="compact || grid" class="min-w-0 flex-1"><div class="file-entry-name" :class="grid ? 'file-entry-grid-name' : 'truncate'" :title="entry.name">{{ entry.name }}</div><div v-if="compact" class="truncate text-xs text-text-muted"><slot name="entry-meta" :entry="entry">{{ meta(entry,'size') }} · {{ meta(entry,'modifiedAt') }}</slot></div></div>
@@ -177,9 +212,10 @@ watch(() => props.entries, async () => { await nextTick(); if(scrollEl.value) sc
         <div v-if="marquee.rect.value" class="pointer-events-none absolute border border-accent bg-accent/15" :style="{left:`${marquee.rect.value.left}px`,top:`${marquee.rect.value.top}px`,width:`${marquee.rect.value.width}px`,height:`${marquee.rect.value.height}px`}" />
       </div>
       <div v-if="dropTarget" class="pointer-events-none sticky bottom-2 z-20 mx-2 rounded border border-accent bg-surface-panel px-3 py-2 text-sm" role="status">{{ dropHint || `${dropTarget.mode === 'move' ? '移动' : '复制'}到${dropTarget.path === null ? '当前目录' : entries.find(entry => entry.path === dropTarget!.path)?.name ?? dropTarget.path}` }}</div>
-      <p v-if="loading" role="status" class="p-4 text-sm text-text-muted">正在加载…</p>
-      <div v-else-if="!entries.length" class="p-8 text-center text-sm text-text-muted"><slot name="empty">此目录为空</slot></div>
+      <p v-if="loading" role="status" class="file-entry-drop-placeholder p-4 text-sm text-text-muted">正在加载…</p>
+      <div v-else-if="!entries.length" class="file-entry-drop-placeholder p-8 text-center text-sm text-text-muted"><slot name="empty">此目录为空</slot></div>
     </div>
+    <FileWorkspaceDropHint v-if="workspaceDrag" :drag="workspaceDrag" :owner="scrollEl" />
   </div>
 </template>
 <style scoped>
@@ -187,6 +223,18 @@ watch(() => props.entries, async () => { await nextTick(); if(scrollEl.value) sc
 .file-entry-selected { background: var(--surface-selected,rgba(80,130,220,.18)); }
 .file-entry-drop-target { outline:2px solid var(--accent,#6789c6); outline-offset:-2px; background:var(--surface-selected,rgba(80,130,220,.18)); }
 .file-entry-focused { outline: 1px solid var(--accent,#6789c6); outline-offset:-1px; }
+.file-entry-level-target { outline: 2px solid var(--accent, #6789c6); outline-offset: -2px; }
+.file-entry-level-blocked { cursor: not-allowed; }
+.file-entry-level-blocked .file-entry-drop-placeholder { opacity: .42; }
+.file-entry-drop-blocked { opacity: .42; cursor: not-allowed; }
+.file-entry-drop-blocked :deep(button) { cursor: not-allowed; }
+.file-entry-drop-blocked:hover:not(.file-entry-selected) { background: transparent; }
+.file-entry-dragging .file-entry {
+  border-block: 5px solid transparent;
+  background-clip: padding-box;
+  outline: none;
+}
+.file-entry-dragging .file-entry-drop-target { box-shadow: inset 0 0 0 2px var(--accent, #6789c6); }
 .file-entry-grid { flex-direction:column; justify-content:center; padding:8px; border:0; text-align:center; }
 .file-entry-grid-name { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; overflow-wrap:anywhere; font-size:12px; line-height:16px; max-height:48px; }
 .file-entry-grid .file-entry-actions { position:absolute; top:0; right:0; }

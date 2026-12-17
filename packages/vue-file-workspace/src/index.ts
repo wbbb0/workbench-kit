@@ -11,3 +11,4 @@ export * from "./composables/useFileDrop.js";
 export * from "./composables/useFileClipboard.js";
 export * from "./chunkUpload.js";
 export * from "./rangeDownload.js";
+export * from "./composables/useFileWorkspaceDrag.js";
